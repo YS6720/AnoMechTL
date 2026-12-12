@@ -856,7 +856,7 @@ internal sealed unsafe partial class CombatRecorder : IDisposable
 
     // ── Hook detours（一律先錄再放行；出錯不得影響遊戲）────────────────────
 
-    private void CastDetour(uint entityId, ActorCastPacket* packet)
+    private void CastDetour(uint entityId, Pointers.ActorCastPacket* packet)
     {
         var previousCauseSeq = activeCauseSeq;
         try

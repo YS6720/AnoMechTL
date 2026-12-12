@@ -4,7 +4,6 @@ using System.Linq;
 using AnoMech.Core.Combat;
 using AnoMech.Core.Game.Party;
 using AnoMech.Core.Map;
-using AnoMech.Core.Native;
 using AnoMech.Core.SimObjects;
 using AnoMech.Multiplayer;
 using AnoMech.Scenarios;
@@ -217,7 +216,7 @@ public sealed partial class Game
         EnsureNetworkScope(isCurrent);
         CrashTrace.Log($"G: Map.TryLoad territory={zone.TerritoryId} lv={zone.Level} ilv={zone.ItemLevel}");
         World.Map.TryLoad(new TargetInstance(zone.TerritoryId, zone.Origin,
-            zone.Origin + PlayerSpawnLocal, phase.Weather, zone.LayerFilterKey), zone.Level, zone.ItemLevel);
+            zone.Origin + PlayerSpawnLocal, phase.Weather, zone.LayerFilterKey), zone.Level, zone.ItemLevel, zone.DutyInitData);
         CrashTrace.Log("H: TryLoad 回來了");
         EnsureNetworkScope(isCurrent);
         World.ScenarioOrigin = zone.Origin;

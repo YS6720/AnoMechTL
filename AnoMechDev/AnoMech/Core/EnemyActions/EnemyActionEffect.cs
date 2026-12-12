@@ -132,7 +132,8 @@ internal sealed class DamageEffect(VulnSpec vulns, Severity severity, Distributi
             var target = hits[i];
             var (hit, reason) = split.Assign(ctx, hits, i, target);
             var hitSeverity = hit?.Severity ?? severity;
-            var cause = DamageCheck.LethalCause(hit?.Vulns ?? vulns, hitSeverity, id => target.FindStatus(id)?.Stacks,
+            var cause = DamageCheck.LethalCause(hit?.Vulns ?? vulns, hitSeverity, target.HasActiveStatusAnySource,
+                id => target.FindStatus(id)?.Stacks,
                 IsTank(target), ChecksMitigation(target) ? required => Survives(target, required, kind) : null, StatusLookup.Name);
             ctx.ShowDamage(target, hitSeverity.FlyTextAmount(kills: cause != null), kind);
             if (cause != null) ctx.Kill(target, Explain(reason, cause));

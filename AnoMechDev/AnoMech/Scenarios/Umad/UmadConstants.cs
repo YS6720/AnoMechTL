@@ -383,6 +383,8 @@ public static class UmadConstants
     {
         public const float AllThingsEndHalfCone = MathF.PI / 2;
         public const float ArenaRadius = 20f;
+        // Keep the recorded P5 hitbox: BNpcBase 19511 scale 3 × ModelChara 4965 radius 2.67.
+        public const float KefkaP5HitboxRadius = 3f * 2.67f;
     }
 
 }

@@ -2,7 +2,7 @@
 <Project>
   <PropertyGroup>
     <Authors>Anomek（上游）; anomech-tc 台服移植</Authors>
-    <Version>0.20.12.1</Version>
+    <Version>0.20.14.7</Version>
     <Description>Simulate ultimate raid mechanics locally or with a self-hosted TC relay</Description>
     <RootNamespace>AnoMech</RootNamespace>
     <PackageProjectUrl>https://github.com/anomek/AnoMech</PackageProjectUrl>
@@ -23,14 +23,23 @@
   <Target Name="AssertAnoMechDalamud" AfterTargets="ResolveReferences">
     <PropertyGroup>
       <_DalamudRefPath>@(ReferencePath->WithMetadataValue('Filename','Dalamud')->'%(FullPath)')</_DalamudRefPath>
+      <_ClientStructsRefPath>@(ReferencePath->WithMetadataValue('Filename','FFXIVClientStructs')->'%(FullPath)')</_ClientStructsRefPath>
+      <_ConfiguredDalamudPath Condition="'$(DALAMUD_HOME)' != ''">$([System.IO.Path]::GetFullPath('$(DALAMUD_HOME)\Dalamud.dll'))</_ConfiguredDalamudPath>
       <_ExpectedDalamudPath Condition="'$(AnoMechServer)' == 'TC'">$(APPDATA)\FFXIVSimpleLauncher\Dalamud\Injector\Dalamud.dll</_ExpectedDalamudPath>
       <_ExpectedDalamudPath Condition="'$(AnoMechServer)' == 'Global'">$(APPDATA)\XIVLauncher\addon\Hooks\dev\Dalamud.dll</_ExpectedDalamudPath>
+      <!-- 國際服開發部署可用 DALAMUD_HOME 明示本場遊戲實載的版本；不可依資料夾最新版本猜。 -->
+      <_GlobalLauncherRoot Condition="'$(AnoMechServer)' == 'Global'">$([System.IO.Path]::GetFullPath('$(APPDATA)\xiv-launch-manager\dalamud\goatcorp\'))</_GlobalLauncherRoot>
+      <_GlobalLauncherPattern Condition="'$(_GlobalLauncherRoot)' != ''">(?i)^$([System.Text.RegularExpressions.Regex]::Escape('$(_GlobalLauncherRoot)'))15\.[0-9]+\.[0-9]+\.[0-9]+\\Dalamud\.dll$</_GlobalLauncherPattern>
+      <_ExpectedDalamudPath Condition="'$(_GlobalLauncherPattern)' != '' And $([System.Text.RegularExpressions.Regex]::IsMatch('$(_ConfiguredDalamudPath)', '$(_GlobalLauncherPattern)'))">$(_ConfiguredDalamudPath)</_ExpectedDalamudPath>
       <_ExpectedDalamudPath Condition="'$(_ExpectedDalamudPath)' != ''">$([System.IO.Path]::GetFullPath('$(_ExpectedDalamudPath)'))</_ExpectedDalamudPath>
+      <_ExpectedClientStructsPath Condition="'$(_ExpectedDalamudPath)' != ''">$([System.IO.Path]::GetDirectoryName('$(_ExpectedDalamudPath)'))\FFXIVClientStructs.dll</_ExpectedClientStructsPath>
     </PropertyGroup>
     <Error Condition="'$(_DalamudRefPath)' == ''"
            Text="建置未解析到 Dalamud 參考——DalamudLibPath=$(DalamudLibPath)" />
-    <Error Condition="'$(_ExpectedDalamudPath)' == '' Or '$(_DalamudRefPath)' != '$(_ExpectedDalamudPath)'"
+    <Error Condition="'$(_ExpectedDalamudPath)' == '' Or '$(_ConfiguredDalamudPath)' != '$(_ExpectedDalamudPath)' Or '$(_DalamudRefPath)' != '$(_ExpectedDalamudPath)'"
            Text="Dalamud 來源不符合 $(AnoMechServer)！實際解析到：$(_DalamudRefPath)；預期：$(_ExpectedDalamudPath)。API 13/net9 與 API 15/net10 不可混用。" />
+    <Error Condition="'$(_ClientStructsRefPath)' != '$(_ExpectedClientStructsPath)'"
+           Text="FFXIVClientStructs 必須與 Dalamud 來自同一個 SDK！實際解析到：$(_ClientStructsRefPath)；預期：$(_ExpectedClientStructsPath)。" />
   </Target>
 
   <!-- 供受控配對 producer 比對「實際」編譯輸入。清單本身不信任檔名：

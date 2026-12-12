@@ -8,8 +8,10 @@ using AnoMech.Core.SimObjects;
 using AnoMech.Pointers;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Utility.Signatures;
+using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using FFXIVClientStructs.FFXIV.Client.Game.InstanceContent;
+using FFXIVClientStructs.FFXIV.Client.LayoutEngine;
 using FFXIVClientStructs.FFXIV.Client.System.Scheduler;
 
 namespace AnoMech.Compat.Server;
@@ -212,6 +214,14 @@ internal static unsafe class ServerNative
 
     private sealed class PacketHandlers
     {
+        // AnoMech v0.5.2.0 ResolvedStringPointers.RsvReceive; current Global exe unique at RVA 0xB4C600.
+        [Signature("44 8B 09 4C 8D 41 34", UseFlags = SignatureUseFlags.Pointer, ScanType = ScanType.Text)]
+        public static ReceiveRsvDelegate? ReceiveRsv { get; private set; }
+
+        // AnoMech v0.5.1.0 PacketDispatcherPointers.HandleWeatherChangePacket; 2026-11-25 Global RVA 0xE14CD0.
+        [Signature("44 0F B6 4A 01 48 8D 0D ?? ?? ?? ?? F3 0F 10 52 04 41 80 E1 01", UseFlags = SignatureUseFlags.Pointer, ScanType = ScanType.Text)]
+        public static HandleWeatherChangeDelegate HandleWeatherChange { get; private set; } = null!;
+
         // 唯一命中 RVA 0xB39600。replay 0 is what the live packet dispatcher passes.
         [Signature("40 53 41 54 41 55 48 83 EC 40 83 3D ?? ?? ?? ?? 03 45 0F B6 E0 48 8B DA", UseFlags = SignatureUseFlags.Pointer, ScanType = ScanType.Text)]
         public static HandleEffectResultBasicPacketDelegate HandleEffectResultBasicPacket { get; private set; } = null!;
@@ -256,6 +266,37 @@ internal static unsafe class ServerNative
     private delegate void HandleForcedStopPacketDelegate(nint unused);
     private delegate void HandleMapEffectSnapshotPacketDelegate(EventFramework* framework, MapEffectSnapshotPacket* packet);
     private delegate void HandleActorSetPosPacketDelegate(uint entityId, ActorSetPosPacket* packet);
+    private delegate byte ReceiveRsvDelegate(byte* record);
+    private delegate void HandleWeatherChangeDelegate(WeatherManager* manager, WeatherChangePacket* packet);
+
+    internal static void SeedDutyStrings(IReadOnlyList<byte[]> records)
+    {
+        var receive = PacketHandlers.ReceiveRsv;
+        if (records.Count == 0 || receive == null || LayoutWorld.Instance() == null) return;
+        foreach (var record in records)
+            fixed (byte* ptr = record)
+                receive(ptr);
+    }
+
+    internal static bool UsesNativeDutyWeather => true;
+    // Retail WeatherChange writes slot 2; capture its original value because reloading the inn does not clear it.
+    private const int ServerWeatherSlot = 2;
+
+    internal static (byte Id, bool Forced)? ReadDutyWeather()
+    {
+        var manager = WeatherManager.Instance();
+        if (manager == null) return null;
+        ref var weather = ref manager->Weathers[ServerWeatherSlot];
+        return (weather.CurrentWeatherId, weather.IsCurrentWeatherForced);
+    }
+
+    internal static void SetDutyWeather(byte weatherId, bool forced, float transition)
+    {
+        var manager = WeatherManager.Instance();
+        if (manager == null) return;
+        var packet = new WeatherChangePacket { WeatherId = weatherId, Forced = forced ? (byte)1 : (byte)0, TransitionTime = transition };
+        PacketHandlers.HandleWeatherChange(manager, &packet);
+    }
 
     // EffectResult：讓 client 套用 ActionEffect 中該目標的傷害條目（含飛字）。HP 帶當下原生值
     // （上游同），handler 先套用排隊效果再寫回這個 HP，所以不改血量。
@@ -313,6 +354,11 @@ internal static unsafe class ServerNative
             return false;
         var packet = ServerPackets.MapEffectSnapshot(states, zoneIn, module->GetEventId());
         handleMapEffectSnapshotPacket(framework, &packet);
+        if (states.Length != 0 && module->MapEffects->ItemCount != 0)
+        {
+            var arena = module->MapEffects->Items[0];
+            CrashTrace.Log($"[MapEffect] Snapshot zoneIn={zoneIn}, director=0x{packet.DirectorId:X}, slot 0 requested=0x{states[0]:X}, native=0x{arena.State:X}, layout=0x{arena.LayoutId:X}.");
+        }
         return true;
     }
 

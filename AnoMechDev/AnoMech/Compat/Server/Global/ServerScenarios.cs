@@ -10,6 +10,7 @@ using AnoMech.Scenarios.Umad.P4KefkaSays;
 using AnoMech.Scenarios.Umad.P5Celestriad;
 using AnoMech.Scenarios.Umad.P5Exaflares;
 using AnoMech.Scenarios.Umad.P5Flood;
+using AnoMech.Scenarios.Umad.P5Full;
 
 namespace AnoMech.Compat.Server;
 
@@ -28,6 +29,7 @@ internal static class ServerScenarios
         new UmadP3LimitCutScenario(),
         new UmadP3BlackHoleScenario(),
         new UmadP4KefkaSaysScenario(),
+        new UmadP5FullScenario(),
         new UmadP5FloodScenario(),
         new UmadP5CelestriadScenario(),
         new UmadP5ExaflaresScenario(),

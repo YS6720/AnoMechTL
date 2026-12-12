@@ -87,6 +87,15 @@ public unsafe struct MapEffectSnapshotPacket
     [FieldOffset(0x6)] public fixed ushort States[Capacity];
 }
 
+// Upstream WeatherChange payload: weather row, force bit, and fade seconds.
+[StructLayout(LayoutKind.Explicit, Size = 8)]
+internal struct WeatherChangePacket
+{
+    [FieldOffset(0)] public byte WeatherId;
+    [FieldOffset(1)] public byte Forced;
+    [FieldOffset(4)] public float TransitionTime;
+}
+
 internal static unsafe class ServerPackets
 {
     // 上游 BattleCharaProxy.ReceiveEffectResult：Count 固定 1，HP 由呼叫端給（上游傳當下原生 HP）。

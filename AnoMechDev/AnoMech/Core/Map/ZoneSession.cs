@@ -5,6 +5,8 @@ using System.Numerics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
+using AnoMech.Compat.Server;
+using AnoMech.Core.Native;
 using AnoMech.Helpers;
 using AnoMech.Pointers;
 using Dalamud.Game.Addon.Lifecycle;
@@ -106,6 +108,8 @@ public sealed unsafe class ZoneSession : IDisposable
     private long zoneGeneration;
     private Func<bool>? networkRunGuard;
     private Func<bool>? restoreCompletionGuard;
+    private (byte Id, bool Forced)? originalWeather;
+    private (byte Id, uint Territory, Func<bool>? Guard, long Deadline)? pendingWeather;
 
     internal void SetRestoreCompletionGuard(Func<bool> guard) => restoreCompletionGuard = guard;
 
@@ -259,7 +263,8 @@ public sealed unsafe class ZoneSession : IDisposable
 
     // Load the target territory, teleport player to playerSpawn, enable firewall.
     // Firewall is enabled before the zone load (matching Hyperborea's sequence).
-    public void Enter(uint territoryId, Vector3 playerSpawn, byte levelSync, ushort itemLevelSync, uint layerFilterKey = 0)
+    internal void Enter(uint territoryId, Vector3 playerSpawn, byte levelSync, ushort itemLevelSync,
+        uint layerFilterKey, DutyInitData dutyData)
     {
         ContentFinderCondition? cfc = null;
         try
@@ -296,6 +301,12 @@ public sealed unsafe class ZoneSession : IDisposable
                 {
                     ++zoneGeneration;
                     EnableFirewall();
+                    // v0.5.2.0 InstanceSession.Enter: the first layout/actor resource lookup can happen inside LoadZone.
+                    ServerNative.SeedDutyStrings(dutyData.Rsv);
+                    foreach (var record in dutyData.Rsf)
+                        RsfFunctions.Add(record);
+                    if (dutyData.Rsf.Count != 0)
+                        CrashTrace.Log($"[ZoneSession] Seeded duty resources before LoadZone: {dutyData.Rsv.Count} RSV, {dutyData.Rsf.Count} RSF.");
                     LoadZoneInternal(territoryId, false, playerSpawn,
                         layerFilterKey: layerFilterKey, contentFinderCondition: cfc);
                     CrashTrace.Log($"[ZoneSession] Entered territory {territoryId}.");
@@ -313,25 +324,24 @@ public sealed unsafe class ZoneSession : IDisposable
         }
     }
 
-    // Immediately set the active weather. Must be called on the framework thread.
-    // weatherId is a Weather-sheet row; transition is the fade time in seconds.
     public void SetWeather(byte weatherId, float transition = 0.5f)
     {
-        var env = EnvManager.Instance();
-        if (env == null) return;
-        env->ActiveWeather = weatherId;
-        env->TransitionTime = transition;
+        if (!IsActive || IsRestoring) return;
+        pendingWeather = null;
+        originalWeather ??= ServerNative.ReadDutyWeather();
+        ServerNative.SetDutyWeather(weatherId, true, transition);
     }
 
-    // Apply weather after a fresh zone load. Delayed 1 second so the engine finishes setup.
-    //
-    // RunOnTick rather than Task.Delay(...).ContinueWith(... Framework.Run ...): the latter keeps
-    // the timer on the thread pool, so an unload during the delay window leaves the continuation
-    // to fire against a torn-down framework (or never fire at all). RunOnTick owns both the delay
-    // and the thread affinity and is cancelled with the framework. Same shape for the two delayed
-    // tasks in Revert below — all three were the ContinueWith form before 2026-08-23.
-    public void ApplyWeather(byte weatherId)
+    internal void ApplyWeather(byte weatherId, uint territoryId)
     {
+        if (ServerNative.UsesNativeDutyWeather)
+        {
+            // As upstream, let the environment for the new territory load before setting its weather.
+            pendingWeather = (weatherId, territoryId, networkRunGuard, Environment.TickCount64 + 5000);
+            return;
+        }
+
+        // TC retains the existing framework-thread delay.
         var generation = zoneGeneration;
         var guard = networkRunGuard;
         Plugin.Framework.RunOnTick(() =>
@@ -339,6 +349,37 @@ public sealed unsafe class ZoneSession : IDisposable
             if (!disposed && generation == zoneGeneration && guard?.Invoke() != false)
                 SetWeather(weatherId);
         }, TimeSpan.FromSeconds(1));
+    }
+
+    internal void TickWeather()
+    {
+        if (pendingWeather is not { } weather) return;
+        if (!IsActive || IsRestoring || weather.Guard?.Invoke() == false)
+        {
+            pendingWeather = null;
+            return;
+        }
+
+        var gm = GameMain.Instance();
+        var env = EnvManager.Instance();
+        if (gm != null && gm->CurrentTerritoryTypeId == weather.Territory && env != null && env->EnvScene != null)
+        {
+            SetWeather(weather.Id, 0f);
+            CrashTrace.Log($"[ZoneSession] Applied native duty weather {weather.Id} in territory {weather.Territory}.");
+        }
+        else if (Environment.TickCount64 >= weather.Deadline)
+        {
+            pendingWeather = null;
+            DiagnosticLog.Warn($"[ZoneSession] Weather {weather.Id} not applied: territory {weather.Territory} environment not ready.");
+        }
+    }
+
+    private void RestoreWeather()
+    {
+        pendingWeather = null;
+        if (originalWeather is not { } weather) return;
+        originalWeather = null;
+        ServerNative.SetDutyWeather(weather.Id, weather.Forced, 0f);
     }
 
     // 正常離場只在延遲驗證成功後交還控制；失敗保留資料及隔離供明示重試。
@@ -359,6 +400,7 @@ public sealed unsafe class ZoneSession : IDisposable
         // 卸載時不能等待framework callback；這是舊停用契約，不供正常Leave使用。
         try
         {
+            RestoreWeather();
             if (sessionSave.TerritoryId != 0)
                 LoadZoneInternal(sessionSave.TerritoryId, true, sessionSave.Position, sessionSave.Rotation);
         }
@@ -394,6 +436,7 @@ public sealed unsafe class ZoneSession : IDisposable
         if (condition == null)
             throw new InvalidOperationException("Conditions is unavailable during zone restoration.");
         condition->Occupied = true;
+        RestoreWeather();
         LoadZoneInternal(sessionSave.TerritoryId, true, sessionSave.Position, sessionSave.Rotation);
     }
 

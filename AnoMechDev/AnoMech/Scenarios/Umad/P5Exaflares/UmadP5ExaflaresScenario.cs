@@ -45,23 +45,35 @@ public sealed class UmadP5ExaflaresScenario : IScenario
     private const float KefkaAnimationLock = 3.1f;
     private const float HelperAnimationLock = 1.1f;
 
+    private const float ExaflaresCastStart = P5Full.UmadP5FullTimeline.ExaflaresLead;
+
     public void Run(SimWorld worldParam, int? selectedAi)
+        => Schedule(worldParam, selectedAi, null);
+
+    internal void Schedule(SimWorld worldParam, int? selectedAi, SimEnemy? sharedKefka)
     {
         world = worldParam;
         party = worldParam.Party;
-        state = new UmadP5ExaflaresState(world.Rng, settingsWindow.Overrides);
+        kefka = sharedKefka;
+        state = new UmadP5ExaflaresState(world.Rng, settingsWindow.Overrides)
+        {
+            // Full P5 enters this segment before the final Fell Forces snapshots.
+            EarliestFanOut = sharedKefka is null ? 0f
+                : P5Full.UmadP5FullTimeline.LastFellBeforeExaflares
+                    - P5Full.UmadP5FullTimeline.From("exaflares")[0].At + 0.05f,
+        };
 
         if (selectedAi is { } idx && idx < AiStrats.Count)
             ((IScenarioAi<UmadP5ExaflaresState>)AiStrats[idx]).Run(state, world);
 
-        world.Events.Add(0f, SpawnKefka);
+        if (sharedKefka is null) world.Events.Add(0f, SpawnKefka);
         world.Events.Add(2.89f, () => { if (kefka is { } boss) world.Map.DirectorUpdate(0x80000027U, 0x25U, 0x2U, 0x1BDBU, boss.EntityId); });
-        world.Events.Add(3.0f, () => kefka?.Cast(ActionId.ChaosEnd1, animationLock: KefkaAnimationLock));
+        world.Events.Add(ExaflaresCastStart, () => kefka?.Cast(ActionId.ChaosEnd1, animationLock: KefkaAnimationLock));
 
         // Rolling exaflares: left/right pairs every 2.5s, columns from the chosen order.
         var rollingHits = new List<(float T, Vector3 Position)>();
-        rollingHits.AddRange(LaunchExaflareLine(3.0f,  state.LeftOrder[0],  isLeft: true));
-        rollingHits.AddRange(LaunchExaflareLine(3.0f,  state.LeftOrder[1],  isLeft: true));
+        rollingHits.AddRange(LaunchExaflareLine(ExaflaresCastStart, state.LeftOrder[0], isLeft: true));
+        rollingHits.AddRange(LaunchExaflareLine(ExaflaresCastStart, state.LeftOrder[1], isLeft: true));
         rollingHits.AddRange(LaunchExaflareLine(5.5f,  state.RightOrder[0], isLeft: false));
         rollingHits.AddRange(LaunchExaflareLine(5.5f,  state.RightOrder[1], isLeft: false));
         rollingHits.AddRange(LaunchExaflareLine(8.0f,  state.LeftOrder[2],  isLeft: true));
@@ -94,7 +106,8 @@ public sealed class UmadP5ExaflaresScenario : IScenario
             EnemyList: EnemyListMode.Always,
             Visibility: SpawnVisibility.Visible,
             LayoutId: BNpcLayoutId.KefkaP5,
-            Placement: new Placement(Vector3.Zero, MathF.PI)));
+            Placement: new Placement(Vector3.Zero, MathF.PI),
+            HitboxRadius: Geometry.KefkaP5HitboxRadius));
     }
 
     // One rolling line of fire. `lineIdx` 1-6 faces the source; `isLeft` = top-left wall. The arrow

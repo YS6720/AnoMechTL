@@ -10,6 +10,7 @@ public sealed class UmadP5ExaflaresState
 {
     public IReadOnlyList<int> LeftOrder { get; }
     public IReadOnlyList<int> RightOrder { get; }
+    internal float EarliestFanOut { get; init; }
 
     // The per-frame relaxation step the bot strat registers; the scenario's Tick drives it.
     // Unused in solo.

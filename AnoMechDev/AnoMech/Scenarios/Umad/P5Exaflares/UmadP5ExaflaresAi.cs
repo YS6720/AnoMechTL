@@ -161,7 +161,7 @@ public sealed class UmadP5ExaflaresAi : IScenarioAi<UmadP5ExaflaresState>
     // comes from the spawn jitter plus the random radius/angle here; they settle long before wave 0.
     private void ScheduleInitialFanOut()
     {
-        world.Events.Add(FanOutAt, () =>
+        world.Events.Add(MathF.Max(FanOutAt, state.EarliestFanOut), () =>
         {
             float outer = ResolveInnerRing();                       // max-melee around the boss
             float inner = MathF.Min(NoGoRadius + FanInnerMargin, outer - 0.5f);

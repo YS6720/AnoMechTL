@@ -8,13 +8,14 @@ namespace AnoMech.Core.EnemyActions;
 internal static class DamageCheck
 {
     // Null when the hit is survivable, otherwise why it kills ("" when it simply does).
-    // stacksOf: the target's stacks of a status, null when it carries none (a carried status can
-    // hold 0 stacks). survives: whether the target lives through a hit needing that much
+    // hasProtection includes statuses from any source, including self-cast zero-stack invulns.
+    // stacksOf reads encounter vulnerabilities. survives: whether the target lives through a hit needing that much
     // mitigation (spending its shields); null when its mitigation isn't checked, which always survives.
-    public static string? LethalCause(VulnSpec spec, Severity severity, Func<ushort, int?> stacksOf, bool isTank,
+    public static string? LethalCause(VulnSpec spec, Severity severity, Func<ushort, bool> hasProtection,
+        Func<ushort, int?> stacksOf, bool isTank,
         Func<float, bool>? survives, Func<ushort, string> statusName)
     {
-        if (spec.Protections.Any(id => stacksOf(id) != null)) return null;
+        if (spec.Protections.Any(hasProtection)) return null;
         if (severity.Kind == SeverityKind.Lethal) return MissingProtection(spec, statusName) ?? "";
         var vuln = CarriedVulnerability(spec, stacksOf);
         if (vuln is { RequiredMitigation: null }) return "帶有易傷狀態";

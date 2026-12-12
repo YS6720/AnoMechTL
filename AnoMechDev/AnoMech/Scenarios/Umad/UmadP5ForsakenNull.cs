@@ -18,6 +18,7 @@ using AnoMech.Core.Game.Ai;
 using AnoMech.Core.Game.Party;
 using AnoMech.Core.Map;
 using AnoMech.Core.SimObjects;
+using static AnoMech.Scenarios.Umad.P5Full.UmadP5FullTimeline;
 
 namespace AnoMech.Scenarios.Umad;
 
@@ -29,25 +30,32 @@ public sealed class UmadP5ForsakenNull : IScenario
     private SimWorld world = null!;
     private SimParty party = null!;
     private SimEnemy? kefka;
+    private uint? sharedKefkaId;
 
     public IReadOnlyList<IScenarioAi> AiStrats => [];
 
     public void Run(SimWorld worldParam, int? selectAi)
+        => Schedule(worldParam, selectAi.HasValue, null);
+
+    internal void Schedule(SimWorld worldParam, bool withAi, SimEnemy? sharedKefka)
     {
         world = worldParam;
         party = worldParam.Party;
+        kefka = sharedKefka;
+        sharedKefkaId = sharedKefka?.EntityId;
 
-        Run_Kefka_4001DE6B();
+        Run_Kefka_4001DE6B(sharedKefka is null);
         Run_ForsakenPuddles();
-        Run_ForsakenBonds();
         Run_InstanceEvents();
-        Run_PlayerLockons();
+        Run_ForsakenBonds(withAi);
     }
 
     private void Run_InstanceEvents()
     {
+        // Standalone retains the recorded director target. Full P5 has one live boss shared by all sections.
+        var directorTarget = sharedKefkaId ?? 0x4001DE6BU;
         // [3.13s] 33|800375D2|80000027|28|02|1BDB|4001DE6B|81b98a9e11ebe369
-        world.Events.Add(3.13f, () => world.Map.DirectorUpdate(0x80000027U, 0x28U, 0x2U, 0x1BDBU, 0x4001DE6BU));
+        world.Events.Add(3.13f, () => world.Map.DirectorUpdate(0x80000027U, 0x28U, 0x2U, 0x1BDBU, directorTarget));
         // [15.20s] 257|800375D2|00200010|1D|||14051e89b75ace01
         world.Events.Add(15.20f, () => world.Map.AddEffect(packetFlags: MapEffectEncoding.FromPacket(0x00200010U), index: (byte)0x1D));
         // [18.85s] 257|800375D2|00200010|1C|||51c9f7d96335d692
@@ -55,7 +63,7 @@ public sealed class UmadP5ForsakenNull : IScenario
         // [18.85s] 257|800375D2|00200010|14|||d487524d344c544a
         world.Events.Add(18.85f, () => world.Map.AddEffect(packetFlags: MapEffectEncoding.FromPacket(0x00200010U), index: (byte)0x14));
         // [21.30s] 33|800375D2|80000027|29|02|1BDB|4001DE6B|28d4b7f730510ce1
-        world.Events.Add(21.30f, () => world.Map.DirectorUpdate(0x80000027U, 0x29U, 0x2U, 0x1BDBU, 0x4001DE6BU));
+        world.Events.Add(21.30f, () => world.Map.DirectorUpdate(0x80000027U, 0x29U, 0x2U, 0x1BDBU, directorTarget));
         // [23.40s] 257|800375D2|00200010|1E|||c13acb2fee546bff
         world.Events.Add(23.40f, () => world.Map.AddEffect(packetFlags: MapEffectEncoding.FromPacket(0x00200010U), index: (byte)0x1E));
         // [27.05s] 257|800375D2|00200010|19|||d9ab9336679476bf
@@ -63,7 +71,7 @@ public sealed class UmadP5ForsakenNull : IScenario
         // [27.05s] 257|800375D2|00200010|1A|||1d4bae009b12e7fe
         world.Events.Add(27.05f, () => world.Map.AddEffect(packetFlags: MapEffectEncoding.FromPacket(0x00200010U), index: (byte)0x1A));
         // [29.46s] 33|800375D2|80000027|2A|02|1BDB|4001DE6B|484089def11a49ca
-        world.Events.Add(29.46f, () => world.Map.DirectorUpdate(0x80000027U, 0x2AU, 0x2U, 0x1BDBU, 0x4001DE6BU));
+        world.Events.Add(29.46f, () => world.Map.DirectorUpdate(0x80000027U, 0x2AU, 0x2U, 0x1BDBU, directorTarget));
         // [31.55s] 257|800375D2|00200010|1F|||26f185c5902905be
         world.Events.Add(31.55f, () => world.Map.AddEffect(packetFlags: MapEffectEncoding.FromPacket(0x00200010U), index: (byte)0x1F));
         // [35.20s] 257|800375D2|00200010|16|||0d7e4e057f572640
@@ -71,7 +79,7 @@ public sealed class UmadP5ForsakenNull : IScenario
         // [35.20s] 257|800375D2|00200010|1B|||eae254037e80b74e
         world.Events.Add(35.20f, () => world.Map.AddEffect(packetFlags: MapEffectEncoding.FromPacket(0x00200010U), index: (byte)0x1B));
         // [37.61s] 33|800375D2|80000027|2B|02|1BDB|4001DE6B|81cbb1ea4bbb5da3
-        world.Events.Add(37.61f, () => world.Map.DirectorUpdate(0x80000027U, 0x2BU, 0x2U, 0x1BDBU, 0x4001DE6BU));
+        world.Events.Add(37.61f, () => world.Map.DirectorUpdate(0x80000027U, 0x2BU, 0x2U, 0x1BDBU, directorTarget));
         // [39.70s] 257|800375D2|00200010|20|||e52c8be7d1995ac8
         world.Events.Add(39.70f, () => world.Map.AddEffect(packetFlags: MapEffectEncoding.FromPacket(0x00200010U), index: (byte)0x20));
         // [43.35s] 257|800375D2|00200010|18|||da77070d76149fcc
@@ -89,29 +97,20 @@ public sealed class UmadP5ForsakenNull : IScenario
         // [48.61s] 257|800375D2|00080004|20|||2add94f66a25aa2e
         world.Events.Add(48.61f, () => world.Map.AddEffect(packetFlags: MapEffectEncoding.FromPacket(0x00080004U), index: (byte)0x20));
         // [52.13s] 33|800375D2|80000027|2C|02|1BDB|4001DE6B|776d1541c7b6c741
-        world.Events.Add(52.13f, () => world.Map.DirectorUpdate(0x80000027U, 0x2CU, 0x2U, 0x1BDBU, 0x4001DE6BU));
-    }
-
-    private void Run_PlayerLockons()
-    {
-        // [13.20s] 27|100B5ADE|OffTank|0000|0000|00A1|100B5ADE|0000|0000|6595320e0a22af6f
-        world.Events.Add(13.20f, () => party.Player?.AttachLockonVfx(Constants.LockonId.X_A1));
-        // [21.39s] 27|100B5ADE|OffTank|0000|0000|00A1|100B5ADE|0000|0000|6a884bdf06095027
-        world.Events.Add(21.39f, () => party.Player?.AttachLockonVfx(Constants.LockonId.X_A1));
-        // [29.55s] 27|100D8948|ShieldHealer|0000|0000|00A1|100D8948|0000|0000|dd4334bf3008bacd
-        world.Events.Add(29.55f, () => party.Player?.AttachLockonVfx(Constants.LockonId.X_A1));
-        // [37.69s] 27|1004C6E4|RegenHealer|0000|0000|00A1|1004C6E4|0000|0000|d2dbe49a3929e409
-        world.Events.Add(37.69f, () => party.Player?.AttachLockonVfx(Constants.LockonId.X_A1));
+        world.Events.Add(52.13f, () => world.Map.DirectorUpdate(0x80000027U, 0x2CU, 0x2U, 0x1BDBU, directorTarget));
     }
 
     public void Tick(float delta, float elapsed) { }
 
-    private void Run_Kefka_4001DE6B()
+    private void Run_Kefka_4001DE6B(bool spawnKefka)
     {
-        world.Events.Add(0f, () => kefka = world.SpawnEnemy(new EnemySpawnConfig(BNpcBaseId: Constants.BNpcBaseId.Kefka, NameId: Constants.BNpcNameId.Kefka, Level: 100, Targetable: true, EnemyList: EnemyListMode.Always, Visibility: SpawnVisibility.Visible, Placement: new Placement(new Vector3(0.000f, 0.000f, 0.000f), 0.000f))));
+        if (spawnKefka)
+            world.Events.Add(0f, () => kefka = world.SpawnEnemy(new EnemySpawnConfig(BNpcBaseId: Constants.BNpcBaseId.Kefka, NameId: Constants.BNpcNameId.Kefka, Level: 100, Targetable: true, EnemyList: EnemyListMode.Always, Visibility: SpawnVisibility.Visible, Placement: new Placement(new Vector3(0.000f, 0.000f, 0.000f), 0.000f), HitboxRadius: UmadConstants.Geometry.KefkaP5HitboxRadius)));
         
-        world.Events.Add(1.08f, () => kefka?.Cast(Constants.ActionId.UnknownC652, animationLock: 1.1f));
-        world.Events.Add(3.21f, () => kefka?.Cast(Constants.ActionId.Forsaken));
+        // Full P5 already schedules this cue and its Fell Forces hit on the phase clock.
+        if (spawnKefka)
+            world.Events.Add(1.08f, () => kefka?.Cast(Constants.ActionId.UnknownC652, animationLock: 1.1f));
+        world.Events.Add(ForsakenLead, () => kefka?.Cast(Constants.ActionId.Forsaken));
         world.Events.Add(13.20f, () => kefka?.AddStatus(Constants.StatusId.DirectionalDisregard));
         world.Events.Add(21.39f, () => kefka?.Cast(Constants.ActionId.Forsaken_BB36));
         world.Events.Add(29.55f, () => kefka?.Cast(Constants.ActionId.Forsaken_BB36));
@@ -133,12 +132,24 @@ public sealed class UmadP5ForsakenNull : IScenario
         kefka?.CastFromHelper(Constants.ActionId.ForsakenGround, at: new Placement(ground2, 0f));
     }
 
-    private void Run_ForsakenBonds()
+    private void Run_ForsakenBonds(bool withAi)
     {
-        world.Events.Add(18.32f, () => kefka?.CastFromHelper(Constants.ActionId.ForsakenBonds, party.Player));
-        world.Events.Add(26.47f, () => kefka?.CastFromHelper(Constants.ActionId.ForsakenBonds, party.Player));
-        world.Events.Add(34.62f, () => kefka?.CastFromHelper(Constants.ActionId.ForsakenBonds, party.Player));
-        world.Events.Add(42.78f, () => kefka?.CastFromHelper(Constants.ActionId.ForsakenBonds, party.Player));
+        var ai = withAi ? new AiManager(world) : null;
+        // Full P5's last Fell Forces hit resolves inside the lead-in, before this rally starts.
+        ai?.Move(ForsakenLead, static () => AiMove.All(ForsakenWait), arrivalTime: ForsakenWaitBy);
+        foreach (var wave in Forsaken)
+        {
+            world.Events.Add(wave.MarkerAt, () => party.Player?.AttachLockonVfx(Constants.LockonId.X_A1));
+            world.Events.Add(wave.BondsAt, () => kefka?.CastFromHelper(Constants.ActionId.ForsakenBonds, party.Player));
+
+            var depart = wave.MarkerAt;
+            if (wave.Via is { } via)
+            {
+                ai?.Move(depart, () => AiMove.All(via.Position), arrivalTime: via.At);
+                depart = via.At;
+            }
+            ai?.Move(depart, () => AiMove.All(wave.Stack), arrivalTime: wave.BondsAt - ForsakenStackLead);
+        }
     }
 
     public static class Constants

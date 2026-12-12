@@ -44,18 +44,24 @@ public sealed class UmadP5CelestriadScenario : IScenario
     // Aligned with state.AllTowers: active-tower selections use those indices.
     private readonly List<SimEventObject?> towers = [];
 
+    private const float CelestriadCastStart = P5Full.UmadP5FullTimeline.CelestriadLead;
+
     public void Run(SimWorld worldParam, int? selectedAi)
+        => Schedule(worldParam, selectedAi, null);
+
+    internal void Schedule(SimWorld worldParam, int? selectedAi, SimEnemy? sharedKefka)
     {
         world = worldParam;
         party = worldParam.Party;
+        kefka = sharedKefka;
         state = new UmadP5CelestriadState(world.Rng, party, settingsWindow.Overrides);
         towers.Clear();
 
         if (selectedAi is { } idx && idx < AiStrats.Count)
             ((IScenarioAi<UmadP5CelestriadState>)AiStrats[idx]).Run(state, world);
 
-        world.Events.Add(0f, SpawnKefka);
-        world.Events.Add(1.0f, () => kefka?.Cast(ActionId.Celestriad, animationLock: 3.1f));
+        if (sharedKefka is null) world.Events.Add(0f, SpawnKefka);
+        world.Events.Add(CelestriadCastStart, () => kefka?.Cast(ActionId.Celestriad, animationLock: 3.1f));
         world.Events.Add(6.1f, ApplyDebuffs);
         world.Events.Add(6.22f, SpawnAllTowers);
         world.Events.Add(9.05f, () => LightTowers(0));
@@ -71,7 +77,7 @@ public sealed class UmadP5CelestriadScenario : IScenario
         world.Events.Add(27.10f, () => SpendTowers(2));
         world.Events.Add(27.10f, () => ResolveTowers(2));
         world.Events.Add(27.39f, () => ResolveChoice(2));
-        world.Events.Add(29.44f, DespawnAll);
+        world.Events.Add(29.44f, () => DespawnAll(sharedKefka is null));
     }
 
     // UNVERIFIED delay: no pull leaves a Celestriad tower unsoaked.
@@ -93,7 +99,8 @@ public sealed class UmadP5CelestriadScenario : IScenario
             Targetable: true,
             EnemyList: EnemyListMode.Always,
             Visibility: SpawnVisibility.Visible,
-            Placement: new Placement(Vector3.Zero, MathF.PI)));
+            Placement: new Placement(Vector3.Zero, MathF.PI),
+            HitboxRadius: Geometry.KefkaP5HitboxRadius));
     }
 
     // Silent: no cast or animation on the player when the initial debuff lands, just the status.
@@ -157,10 +164,10 @@ public sealed class UmadP5CelestriadScenario : IScenario
         }
     }
 
-    private void DespawnAll()
+    private void DespawnAll(bool despawnKefka)
     {
         foreach (var tower in towers) tower?.Despawn();
         towers.Clear();
-        kefka?.Despawn();
+        if (despawnKefka) kefka?.Despawn();
     }
 }

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using AnoMech.Core.Native.Interfaces;
 using AnoMech.Pointers;
+using FFXIVClientStructs.FFXIV.Client.Graphics.Environment;
 
 namespace AnoMech.Compat.Server;
 
@@ -11,6 +12,18 @@ namespace AnoMech.Compat.Server;
 /// </summary>
 internal static class ServerNative
 {
+    // TC duties have no captured RSV table; retain the existing EnvManager weather path on this ABI.
+    internal static void SeedDutyStrings(IReadOnlyList<byte[]> records) { }
+    internal static bool UsesNativeDutyWeather => false;
+    internal static (byte Id, bool Forced)? ReadDutyWeather() => null;
+    internal static unsafe void SetDutyWeather(byte weatherId, bool forced, float transition)
+    {
+        var env = EnvManager.Instance();
+        if (env == null) return;
+        env->ActiveWeather = weatherId;
+        env->TransitionTime = transition;
+    }
+
     // 台服 LoadZone（.text+0x5D18F0）。
     //
     // ⚠️ GameMain.LoadZone **不存在於 FFXIVClientStructs**（CS 的 GameMain 只有

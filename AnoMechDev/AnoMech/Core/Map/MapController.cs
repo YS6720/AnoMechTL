@@ -58,12 +58,6 @@ public sealed class MapController : IDisposable
     public bool IsZoneLoaded => zone.IsActive;
     public bool IsInInn() => ZoneSession.IsInInn();
 
-    // Load the target territory client-side. Must be called from the Inn.
-    public void Load(uint territoryId, Vector3 playerPosition, byte levelSync, ushort itemLevelSync, uint layerFilterKey = 0) => zone.Enter(territoryId, playerPosition, levelSync, itemLevelSync, layerFilterKey);
-
-    // Apply weather after a zone load (1-second delayed to let the engine settle).
-    public void ApplyWeather(byte weatherId) => zone.ApplyWeather(weatherId);
-
     // Host-only sink installed by WorldReplicator. Peers leave it null so
     // applying a received map event cannot echo the event back.
     internal Action<WorldEvent>? NetworkEventSink { get; set; }
@@ -148,6 +142,7 @@ public sealed class MapController : IDisposable
     // Per-frame poll. Called from SimWorld.Tick.
     internal void Tick()
     {
+        zone.TickWeather();
         for (int i = pendingColliderDrops.Count - 1; i >= 0; i--)
         {
             var drop = pendingColliderDrops[i];
@@ -182,7 +177,7 @@ public sealed class MapController : IDisposable
     // Enter the scenario's target instance if conditions are met.
     // Sets IsInInstance when the zone is already active or the Inn load succeeds.
     // No-op (IsInInstance stays false) when target is null or the player isn't in the Inn.
-    public void TryLoad(TargetInstance? target, byte levelSync, ushort itemLevelSync)
+    internal void TryLoad(TargetInstance? target, byte levelSync, ushort itemLevelSync, DutyInitData dutyData)
     {
         if (zone.IsRestoring)
             throw new InvalidOperationException("Zone restoration must finish before loading or reusing a scenario.");
@@ -213,7 +208,7 @@ public sealed class MapController : IDisposable
                 Core.CrashTrace.Log("[Map] 需要重載場地但目前不在私人區域——已中止（請先 Leave 回房間）");
                 return;
             }
-            Load(target.TerritoryId, target.PlayerPosition, levelSync, itemLevelSync, target.LayerFilterKey);
+            zone.Enter(target.TerritoryId, target.PlayerPosition, levelSync, itemLevelSync, target.LayerFilterKey, dutyData);
             loadedLayerFilterKey = target.LayerFilterKey;
             freshLoad = true;
         }
@@ -223,7 +218,7 @@ public sealed class MapController : IDisposable
         }
         if (target.WeatherId is { } wid)
         {
-            if (freshLoad) ApplyWeather(wid);   // fresh load: delay so the engine settles
+            if (freshLoad) zone.ApplyWeather(wid, target.TerritoryId);
             else SetWeather(wid);               // restart/switch in a loaded zone: apply now
         }
         IsInInstance = true;

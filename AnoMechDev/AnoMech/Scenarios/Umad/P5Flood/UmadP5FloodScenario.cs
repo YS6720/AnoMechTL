@@ -37,7 +37,7 @@ public sealed class UmadP5FloodScenario : IScenario
     private SimEnemy? kefka;
 
     // Kefka spawns at t=0; anything it does in its first 0.5s is dropped.
-    private const float FloodCastStart = 1.0f;
+    private const float FloodCastStart = P5Full.UmadP5FullTimeline.FloodLead;
     // internal: UmadP5FloodAi schedules against these, and hand-copied duplicates rotted once.
     internal const float FirstTelegraphAt = 1.1f;
     internal const float TelegraphStagger = 1.02f;
@@ -97,16 +97,20 @@ public sealed class UmadP5FloodScenario : IScenario
     ];
 
     public void Run(SimWorld worldParam, int? selectedAi)
+        => Schedule(worldParam, selectedAi, null);
+
+    internal void Schedule(SimWorld worldParam, int? selectedAi, SimEnemy? sharedKefka)
     {
         world = worldParam;
         party = worldParam.Party;
+        kefka = sharedKefka;
         state = new UmadP5FloodState(world.Rng, settingsWindow.Overrides);
         var solo = !selectedAi.HasValue;
 
         if (selectedAi is { } idx && idx < AiStrats.Count)
             ((IScenarioAi<UmadP5FloodState>)AiStrats[idx]).Run(state, world);
 
-        world.Events.Add(0f, SpawnKefka);
+        if (sharedKefka is null) world.Events.Add(0f, SpawnKefka);
         world.Events.Add(FloodCastStart, () => kefka?.Cast(ActionId.FloodCast, animationLock: FloodCastAnimationLock));
 
         var neSw = MarchPairs(NeSwMarch, state.NeSwReversed);
@@ -133,8 +137,11 @@ public sealed class UmadP5FloodScenario : IScenario
             world.Events.Add(tResolve, () => ResolveWaves(a, b, rotation));
         }
 
-        var lastResolve = FirstTelegraphAt + (TickCount - 1) * TelegraphStagger + ResolveDelayAfterTelegraph;
-        world.Events.Add(lastResolve + DespawnBuffer, DespawnAll);
+        if (sharedKefka is null)
+        {
+            var lastResolve = FirstTelegraphAt + (TickCount - 1) * TelegraphStagger + ResolveDelayAfterTelegraph;
+            world.Events.Add(lastResolve + DespawnBuffer, DespawnAll);
+        }
         // 上游由 ScenarioSession.Start 在 scenario.Run 之後呼叫；我方 IScenario 沒有這個成員，改在 Run 尾端接上（同序）。
         RunInstanceEvents(world);
     }
@@ -164,7 +171,8 @@ public sealed class UmadP5FloodScenario : IScenario
             EnemyList: EnemyListMode.Always,
             Visibility: SpawnVisibility.Visible,
             Placement: new Placement(Vector3.Zero, MathF.PI),
-            LayoutId: BNpcLayoutId.KefkaP5));
+            LayoutId: BNpcLayoutId.KefkaP5,
+            HitboxRadius: Geometry.KefkaP5HitboxRadius));
     }
 
     // The cast alone draws the telegraph (the native ActorCastPacket path spawns the sheet omen);
