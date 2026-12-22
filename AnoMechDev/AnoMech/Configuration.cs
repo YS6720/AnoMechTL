@@ -24,6 +24,10 @@ public class Configuration : IPluginConfiguration
     // 新欄位，預設關；只由 property initializer 給首次預設值，reload 不覆寫使用者選擇。
     public bool EnableTankMitigation { get; set; } = false;
 
+    // 絕妖星 P3（Limit Cut／Black Hole 共用）兩坦各拉哪隻王，存 P3TankAssignment 的數值：0＝自動（照所選攻略）。
+    // 該 enum 在 Scenarios/Umad，台服建置不編進去，所以這裡存 int。新欄位，預設 0。
+    public int UmadP3TankAssignment { get; set; } = 0;
+
     // 模擬區預設使用精簡操作列；完整面板仍可隨時開啟。只新增偏好，不改既有值。
     public bool CompactSimulationControls { get; set; } = true;
     // Scenario auto-retry is opt-in and only follows an explicit successful completion.

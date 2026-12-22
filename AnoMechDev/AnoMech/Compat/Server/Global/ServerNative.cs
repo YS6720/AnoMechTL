@@ -286,8 +286,10 @@ internal static unsafe class ServerNative
     {
         var manager = WeatherManager.Instance();
         if (manager == null) return null;
-        ref var weather = ref manager->Weathers[ServerWeatherSlot];
-        return (weather.CurrentWeatherId, weather.IsCurrentWeatherForced);
+        // FFXIVClientStructs 98fd75e 才命名 ServerWeather 的目前強制旗標（0x14）；0x15 是下一筆。
+        const int currentForcedOffset = 0x14;
+        var slot = manager->Weathers.Slice(ServerWeatherSlot, 1);
+        return (slot[0].CurrentWeatherId, MemoryMarshal.AsBytes(slot)[currentForcedOffset] != 0);
     }
 
     internal static void SetDutyWeather(byte weatherId, bool forced, float transition)

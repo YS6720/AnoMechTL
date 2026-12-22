@@ -245,6 +245,57 @@ internal sealed class ZoneRestoration : IDisposable
         restoreSync();
     }
 
+    // 正常離場（MapController.Unload）：恢復前的清理（國際服墜落收尾會呼叫 native 封包處理函式）
+    // 失敗只記錄，恢復一定要開始——否則 zone 停在 Active、Blocking 不解、也沒有失敗通知（P-125）。
+    // 恢復本身的錯誤由 Revert 轉成 Failed（保持隔離、可 /anomech leave 重試），不會從這裡丟出。
+    internal static void RunUnload(Action preRestoreCleanup, Action revert, Action<Exception> reportCleanupFailure)
+    {
+        ArgumentNullException.ThrowIfNull(preRestoreCleanup);
+        ArgumentNullException.ThrowIfNull(revert);
+        ArgumentNullException.ThrowIfNull(reportCleanupFailure);
+
+        try
+        {
+            try { preRestoreCleanup(); }
+            catch (Exception ex) { reportCleanupFailure(ex); }
+        }
+        finally
+        {
+            revert();
+        }
+    }
+
+    // 卸載（ZoneSession.Revert(dispose:true)）沿用舊停用契約：hook 隨即拆除，無法再等延遲確認，
+    // 所以回原地圖、寫回位置各自失敗都只記錄，最後一定放行一次（Occupied／Blocking）。
+    // 正常離場不得走這條（P-115／P-125）。
+    internal static void RunDisposeRestore(Action restoreZone, Action restorePose, Action release,
+        Action<string, Exception> log)
+    {
+        ArgumentNullException.ThrowIfNull(restoreZone);
+        ArgumentNullException.ThrowIfNull(restorePose);
+        ArgumentNullException.ThrowIfNull(release);
+        ArgumentNullException.ThrowIfNull(log);
+
+        try
+        {
+            try { restoreZone(); }
+            catch (Exception ex) { LogSafely(log, "restore zone", ex); }
+            try { restorePose(); }
+            catch (Exception ex) { LogSafely(log, "restore pose", ex); }
+        }
+        finally
+        {
+            release();
+        }
+    }
+
+    // 記錄失敗不得讓後續恢復步驟被跳過。
+    private static void LogSafely(Action<string, Exception> log, string step, Exception error)
+    {
+        try { log(step, error); }
+        catch { } // quality-allow: 記錄只是診斷，卸載路徑唯一的輸出管道失敗時不得中斷恢復與放行
+    }
+
     // Compares only observable read-back values. Territory must be a non-zero
     // exact match; positions use full 3D world distance; headings use the
     // shortest modulo-2*pi arc. Non-finite values are never accepted.

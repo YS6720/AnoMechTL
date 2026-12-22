@@ -229,8 +229,8 @@ public sealed unsafe class LocalPlayerInputHooks : IDisposable
 
     private byte UseActionDetour(ActionManager* self, ActionType actionType, uint actionId, ulong targetId, uint extraParam, ActionManager.UseActionMode mode, uint comboRouteId, bool* outOptAreaTargeted)
     {
-        if (SimulationPaused && actionType == ActionType.Action) return 0;
-        if (DisableAllActions && !IsStopAutosAction(actionType, actionId)) return 0;
+        if (SimulationPaused && actionType == ActionType.Action) return Combat.RotationSim.Reject(actionId, targetId, "input:paused");
+        if (DisableAllActions && !IsStopAutosAction(actionType, actionId)) return Combat.RotationSim.Reject(actionId, targetId, "input:disabled");
         try
         {
             if (TryGetPracticeLimitBreak(actionType, actionId, out var runtime, out var lbAction))
@@ -270,8 +270,8 @@ public sealed unsafe class LocalPlayerInputHooks : IDisposable
 
     private byte UseActionLocationDetour(ActionManager* self, ActionType actionType, uint actionId, ulong targetId, Vector3* location, uint extraParam, byte a7)
     {
-        if (SimulationPaused && actionType == ActionType.Action) return 0;
-        if (DisableAllActions && !IsStopAutosAction(actionType, actionId)) return 0;
+        if (SimulationPaused && actionType == ActionType.Action) return Combat.RotationSim.Reject(actionId, targetId, "location:paused");
+        if (DisableAllActions && !IsStopAutosAction(actionType, actionId)) return Combat.RotationSim.Reject(actionId, targetId, "location:disabled");
         try
         {
             if (TryGetPracticeLimitBreak(actionType, actionId, out var runtime, out var lbAction))
@@ -302,8 +302,10 @@ public sealed unsafe class LocalPlayerInputHooks : IDisposable
         var idle = false;
         var sequenceBefore = self->LastUsedActionSequence;
         if (ordinaryGround && (location == null || !rotation!.PrepareGroundAction(self, actionId, out manaCost, out idle)))
-            return 0;
+            return Combat.RotationSim.Reject(actionId, targetId, location == null ? "ground:no-point" : "ground:not-ready");
         var result = useActionLocationHook.Original(self, actionType, actionId, targetId, location, extraParam, a7);
+        if (result != 0 && actionType == ActionType.Action && !ordinaryGround)
+            rotation?.ObserveActionTarget(targetId);
         if (ordinaryGround)
             rotation!.CompleteGroundAction(self, actionId, Plugin.GameInstance.World.Coordinates.ToLocal(*location),
                 sequenceBefore, manaCost, idle, result);

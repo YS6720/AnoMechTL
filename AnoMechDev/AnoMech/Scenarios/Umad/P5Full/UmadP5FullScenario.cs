@@ -39,7 +39,7 @@ public sealed class UmadP5FullScenario : IProgressScenario
     public void DrawSettings()
     {
         ImGui.TextWrapped("包含 Ultima Repeater、Fell Forces、Maddening Orchestra 的傷害與站位判定。");
-        ImGui.TextWrapped("可從開場或四個分段開始。Forsaken Null 依實戰讀條，在該場擊殺時刻結束。");
+        ImGui.TextWrapped("可從開場或四個分段開始。Forsaken Null 讀條放完後正常結束，不模擬滅團傷害。");
     }
 
     public void Run(SimWorld world, int? selectedAi) => Run(world, selectedAi, "full");
@@ -116,15 +116,6 @@ public sealed class UmadP5FullScenario : IProgressScenario
                 }
             });
         }
-
-        // This pull killed before the 26s cast resolved. Don't simulate an unobserved enrage hit.
-        world.Events.AddAt(origin + UmadP5FullTimeline.Enrage,
-            () => kefka?.Cast(UmadP5ForsakenNull.Constants.ActionId.ForsakenNull));
-        world.Events.AddAt(origin + UmadP5FullTimeline.End, () =>
-        {
-            kefka?.Despawn();
-            world.CompleteScenario();
-        });
     }
 
     public void OnActionResolved(ActionResolved resolved)

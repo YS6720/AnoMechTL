@@ -11,7 +11,17 @@ namespace AnoMech.Scenarios.Umad.P3BlackHole;
 // active. Owns the StateOverrides instance and writes user choices into it.
 public sealed class UmadP3BlackHoleSettingsWindow
 {
-    public UmadP3BlackHoleStateOverrides Overrides { get; } = new();
+    private readonly UmadP3BlackHoleStateOverrides overrides = new();
+
+    // 坦克分配存在設定檔、與 Limit Cut 共用：每次讀取都帶入目前值，起跑與 SettingsIdentity 才會一致。
+    public UmadP3BlackHoleStateOverrides Overrides
+    {
+        get
+        {
+            overrides.Tanks = UmadP3TankSetting.Current;
+            return overrides;
+        }
+    }
 
     // Which seat the per-player rows are showing. UI state only; never broadcast.
     private PartyRole editingSeat = PartyRole.MainTank;

@@ -398,32 +398,23 @@ public sealed unsafe class ZoneSession : IDisposable
         if (!needsRestore) return;
 
         // 卸載時不能等待framework callback；這是舊停用契約，不供正常Leave使用。
-        try
-        {
-            RestoreWeather();
-            if (sessionSave.TerritoryId != 0)
-                LoadZoneInternal(sessionSave.TerritoryId, true, sessionSave.Position, sessionSave.Rotation);
-        }
-        catch (Exception ex)
-        {
-            CrashTrace.Log($"[ZoneSession] Revert(dispose) LoadZoneInternal failed: {ex}");
-        }
-        try
-        {
-            SetLocalPlayerPosition(sessionSave.Position, sessionSave.Rotation);
-        }
-        catch (Exception ex)
-        {
-            CrashTrace.Log($"[ZoneSession] Revert(dispose) cleanup failed: {ex}");
-        }
-        finally
-        {
-            var condition = Conditions.Instance();
-            if (condition != null) condition->Occupied = false;
-            else CrashTrace.Log("[ZoneSession] Conditions.Instance() was null; Occupied not cleared.");
-            DisableFirewall();
-            sessionSave.TerritoryId = 0;
-        }
+        ZoneRestoration.RunDisposeRestore(
+            () =>
+            {
+                RestoreWeather();
+                if (sessionSave.TerritoryId != 0)
+                    LoadZoneInternal(sessionSave.TerritoryId, true, sessionSave.Position, sessionSave.Rotation);
+            },
+            () => SetLocalPlayerPosition(sessionSave.Position, sessionSave.Rotation),
+            () =>
+            {
+                var condition = Conditions.Instance();
+                if (condition != null) condition->Occupied = false;
+                else CrashTrace.Log("[ZoneSession] Conditions.Instance() was null; Occupied not cleared.");
+                DisableFirewall();
+                sessionSave.TerritoryId = 0;
+            },
+            (step, ex) => CrashTrace.Log($"[ZoneSession] Revert(dispose) {step} failed: {ex}"));
         Plugin.Framework.Run(OpenSocialForPartyResync);
     }
 

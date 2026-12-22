@@ -20,9 +20,13 @@ public sealed class UmadP3LimitCutStateOverrides
     // named, but the choice is the fight's, not that player's own setting.
     public PartyRole? BaitRole { get; set; } = null;
     // Black Hole's Thunder III plan for the one set that follows the charges (see
-    // ThunderIIIAssignment). The default is what the fight almost always does: the Chaos tank
-    // steps onto Exdeath and invulns both.
+    // ThunderIIIAssignment). The default is what the fight almost always does: MT, there Chaos's
+    // tank, steps onto Exdeath and invulns both. The plan names a seat, so it stays put when
+    // Tanks trades the bosses.
     public ThunderIIIAssignment ThunderPlan { get; set; } = ThunderIIIAssignment.MtInvulnsBoth;
+
+    // 我方：設定視窗每次讀取時由 Configuration 帶入（見 UmadP3TankSetting）。
+    public P3TankAssignment Tanks { get; set; } = P3TankAssignment.Auto;
 
     // --- Per player: everyone has their own ---------------------------------------------
     // 1..8. Two seats can't hold the same number; the later one is left random and logged.

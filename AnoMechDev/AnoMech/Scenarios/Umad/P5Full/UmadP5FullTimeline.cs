@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using AnoMech.Core.Game;
 using AnoMech.Core.Game.Party;
 
 namespace AnoMech.Scenarios.Umad.P5Full;
@@ -17,9 +18,14 @@ internal static class UmadP5FullTimeline
     internal const float CelestriadLead = 1f;
     internal const float ExaflaresLead = 3f;
     internal const float ForsakenLead = 3.21f;
+    private const float ForsakenCast = 149.576f;
     internal const float LastFellBeforeExaflares = 98.119f;
     internal const float Enrage = 194.217f;
-    internal const float End = 209.491f;
+
+    // The Forsaken section owns the enrage, on its own clock (0 = the Forsaken cut).
+    internal const float ForsakenNullAt = Enrage - (ForsakenCast - ForsakenLead);
+    internal const float ForsakenNullCast = 26f;
+    private const float CastEndPoll = 0.1f;
 
     internal enum Part { Opening, Flood, Celestriad, Exaflares, Forsaken }
 
@@ -82,23 +88,66 @@ internal static class UmadP5FullTimeline
     internal static ReadOnlySpan<FellGroup> FellForces => FellGroups;
     internal static ReadOnlySpan<Orchestra> MaddeningOrchestras => Orchestras;
 
-    internal readonly record struct ForsakenWave(float MarkerAt, float BondsAt, Vector2 Stack,
-        (float At, Vector2 Position)? Via = null);
+    internal readonly record struct ForsakenWave(float MarkerAt, float PuddleAt, float BondsAt,
+        Vector2 Via, Vector2 Stack, Vector2 Ground1, Vector2 Ground2);
 
-    // Segment-relative clock. Marker/Bonds times are upstream's; party positions come from the
-    // same no-death pull as the phase cuts. The intermediate points skirt the persistent centre puddle.
-    internal static readonly Vector2 ForsakenWait = new(0f, 9.5f);
+    internal readonly record struct ForsakenMove(float At, Vector2 To, float By);
+
+    // Yan: 2 -> 3 -> 4 -> 1 -> 2. Use the gaps between 13.5y grid centres, not
+    // preset-specific waymark radii. Keep north open for the last crossing.
+    internal static readonly Vector2 ForsakenWait = new(6.75f, -6.75f);
     internal const float ForsakenWaitBy = 10f;
-    internal const float ForsakenStackLead = 0.4f;
+    // Each marker starts two equal 7.29y legs around the centre hole, run without a stop at the bend.
+    // 1.35s keeps every leg inside AiManager's 4-6 y/s pacing even with 0.3y jitter at both ends
+    // (about 4.8-5.9 y/s); a slower leg would hit the 4 y/s floor, arrive early and stand still.
+    internal const float ForsakenLegTime = 1.35f;
+    // Turn before reaching the bend, so Movement never arrives there and drops its run animation.
+    // The cut corner stays more than 8y from the centre hole.
+    internal const float ForsakenTurnLead = 0.1f;
     private static readonly ForsakenWave[] ForsakenWaves =
     [
-        new(13.20f, 18.32f, new(-6.9f, 6.5f)),
-        new(21.39f, 26.47f, new(-6.5f, -6.75f), (23.95f, new(-9.4f, 0f))),
-        new(29.55f, 34.62f, new(6.75f, -6.7f), (32.20f, new(0f, -9.5f))),
-        new(37.69f, 42.78f, new(6.95f, 6.45f), (40.00f, new(9.4f, 0f))),
+        new(13.20f, 13.28f, 18.32f, new(9.5f, 0f), new(6.75f, 6.75f),
+            new(-13.5f, 13.5f), Vector2.Zero),
+        new(21.39f, 21.48f, 26.47f, new(0f, 9.5f), new(-6.75f, 6.75f),
+            new(13.5f, 13.5f), new(13.5f, -13.5f)),
+        new(29.55f, 29.63f, 34.62f, new(-9.5f, 0f), new(-6.75f, -6.75f),
+            new(0f, 13.5f), new(-13.5f, -13.5f)),
+        new(37.69f, 37.78f, 42.78f, new(0f, -9.5f), ForsakenWait,
+            new(0f, -13.5f), new(13.5f, 0f)),
     ];
 
     internal static ReadOnlySpan<ForsakenWave> Forsaken => ForsakenWaves;
+
+    private static readonly ForsakenMove[] ForsakenMoves = BuildForsakenRoute();
+    internal static ReadOnlySpan<ForsakenMove> ForsakenRoute => ForsakenMoves;
+
+    private static ForsakenMove[] BuildForsakenRoute()
+    {
+        var moves = new ForsakenMove[1 + ForsakenWaves.Length * 2];
+        var i = 0;
+        // Full P5's last Fell Forces hit resolves inside the lead-in, before this rally starts.
+        moves[i++] = new(ForsakenLead, ForsakenWait, ForsakenWaitBy);
+        foreach (var wave in ForsakenWaves)
+        {
+            var bend = wave.MarkerAt + ForsakenLegTime;
+            moves[i++] = new(wave.MarkerAt, wave.Via, bend);
+            moves[i++] = new(bend - ForsakenTurnLead, wave.Stack, bend + ForsakenLegTime);
+        }
+        return moves;
+    }
+
+    // The bar runs on the client's clock, which Game.EventTimeScale doesn't scale, so the nominal
+    // cast time alone can come up while the boss is still casting.
+    internal static void WhenCastEnds(EventScheduler events, float nominalEnd, Func<bool> busy, Action ended)
+    {
+        events.Add(nominalEnd, Check);
+
+        void Check()
+        {
+            if (busy()) events.Add(CastEndPoll, Check);
+            else ended();
+        }
+    }
 
     // Measured from live XZ, not from the assigned spread spots. A player can steal a bait.
     internal static int ClosestOrchestraBaits(ReadOnlySpan<Vector2> positions, int alive, Vector2 boss)
@@ -140,7 +189,7 @@ internal static class UmadP5FullTimeline
              new(607,576,-239), new(625,571,-448), new(588,613,-234), new(518,616,-228)],
             [new(0,2903,4.738f), new(1,2903,4.693f), new(2,2998,4.738f), new(3,2998,4.693f),
              new(4,2902,4.693f), new(5,2902,4.738f), new(6,2998,4.738f), new(7,2998,4.693f)]),
-        new(Part.Forsaken, "forsaken", "Forsaken（起點 146.366s）", 149.576f, ForsakenLead, -786,
+        new(Part.Forsaken, "forsaken", "Forsaken（起點 146.366s）", ForsakenCast, ForsakenLead, -786,
             [new(-510,-498,-555), new(-1,-756,-472), new(-404,600,-175), new(-400,713,-735),
              new(525,588,-785), new(658,527,-243), new(607,549,-499), new(573,643,-231)], []),
     ];

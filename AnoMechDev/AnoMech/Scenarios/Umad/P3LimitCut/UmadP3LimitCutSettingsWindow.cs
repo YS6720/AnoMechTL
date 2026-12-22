@@ -8,7 +8,17 @@ namespace AnoMech.Scenarios.Umad.P3LimitCut;
 
 public sealed class UmadP3LimitCutSettingsWindow
 {
-    public UmadP3LimitCutStateOverrides Overrides { get; } = new();
+    private readonly UmadP3LimitCutStateOverrides overrides = new();
+
+    // 坦克分配存在設定檔、與 Black Hole 共用：每次讀取都帶入目前值，起跑與 SettingsIdentity 才會一致。
+    public UmadP3LimitCutStateOverrides Overrides
+    {
+        get
+        {
+            overrides.Tanks = UmadP3TankSetting.Current;
+            return overrides;
+        }
+    }
 
     // Which seat the per-player rows are showing. UI state only; never broadcast.
     private PartyRole editingSeat = PartyRole.MainTank;

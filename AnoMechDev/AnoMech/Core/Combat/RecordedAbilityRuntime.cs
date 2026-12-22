@@ -372,7 +372,7 @@ internal sealed class RecordedAbilityRuntime
         SimCharacter? target = null)
         => new(this, actionId, comboOk, state.Caster, state.Role, state.Level, target, game.World);
 
-    private bool TryResolveJobTarget(Lumina.Excel.Sheets.Action action, SimCharacter caster,
+    internal bool TryResolveJobTarget(Lumina.Excel.Sheets.Action action, SimCharacter caster,
         ref SimCharacter? target)
     {
         // Self-centred abilities ignore the currently selected enemy. A friendly
@@ -390,10 +390,13 @@ internal sealed class RecordedAbilityRuntime
                 return false;
             if (member.Dead) return false;
         }
-        else if (!action.CanTargetHostile || target is not SimEnemy { IsActive: true, Targetable: true })
+        else if (!action.CanTargetHostile || target is not SimEnemy)
             return false;
         var range = action.Range < 0 ? 3f : action.Range;
         var reach = range + caster.HitboxRadius + target.HitboxRadius;
+        if (target is SimEnemy enemy)
+            return RecordedAbilityEligibility.CanHitEnemy(enemy.IsActive, enemy.Targetable,
+                caster.Placement().DistanceSq(enemy), reach);
         return ReferenceEquals(caster, target) || caster.Placement().DistanceSq(target) <= reach * reach;
     }
 

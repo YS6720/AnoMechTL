@@ -40,11 +40,15 @@ public sealed partial class UmadP3BlackHoleState
     public ThunderIIIAssignment ThunderSet2 { get; }
     // YAN(211)'s head markers: placed by the Ai, or read from the ones players placed.
     public MarkerMode Markers { get; }
-    // Who tanks which boss, read by the scenario's boss timelines at event time. The recording
-    // has MT on Chaos and OT on Exdeath; YAN(211) puts MT on Exdeath, so its Ai sets this in Run,
-    // before the scenario schedules the bosses.
-    public PartyRole ChaosTank { get; internal set; } = PartyRole.MainTank;
-    public PartyRole ExdeathTank => ChaosTank == PartyRole.MainTank ? PartyRole.OffTank : PartyRole.MainTank;
+    // Who tanks which boss, read by the scenario's boss timelines and hero statuses. The recording
+    // has MT on Chaos and OT on Exdeath. The Ai names its strat's own split in Run, before the
+    // scenario schedules the bosses; a forced setting wins over it, and holds without an Ai too.
+    public PartyRole ChaosTank { get; private set; }
+    public PartyRole ExdeathTank => P3TankPlanning.OtherTank(ChaosTank);
+    private readonly P3TankAssignment tanks;
+
+    internal void UseStratChaosTank(PartyRole stratChaosTank) =>
+        ChaosTank = P3TankPlanning.ChaosTank(tanks, stratChaosTank);
 
     // The seat the debug first-slap option aims at, and whether anyone asked for it.
     private readonly PartyRole subject;
@@ -64,6 +68,8 @@ public sealed partial class UmadP3BlackHoleState
         ThunderSet1 = overrides.ThunderSet1;
         ThunderSet2 = overrides.ThunderSet2;
         Markers = overrides.Markers;
+        tanks = overrides.Tanks;
+        UseStratChaosTank(PartyRole.MainTank);
 
         StackTargets = new RoleList(party, overrides.StackTargets ?? rng.Shuffle(rng.NextSupportRole(), rng.NextDpsRole()));
         EdictTargets = new RoleList(party, [overrides.EdictTarget ?? rng.NextRole(), rng.NextRole()]);

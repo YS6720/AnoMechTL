@@ -48,6 +48,7 @@ public sealed class UmadP5ForsakenNull : IScenario
         Run_ForsakenPuddles();
         Run_InstanceEvents();
         Run_ForsakenBonds(withAi);
+        Run_ForsakenNull();
     }
 
     private void Run_InstanceEvents()
@@ -74,16 +75,15 @@ public sealed class UmadP5ForsakenNull : IScenario
         world.Events.Add(29.46f, () => world.Map.DirectorUpdate(0x80000027U, 0x2AU, 0x2U, 0x1BDBU, directorTarget));
         // [31.55s] 257|800375D2|00200010|1F|||26f185c5902905be
         world.Events.Add(31.55f, () => world.Map.AddEffect(packetFlags: MapEffectEncoding.FromPacket(0x00200010U), index: (byte)0x1F));
-        // [35.20s] 257|800375D2|00200010|16|||0d7e4e057f572640
-        world.Events.Add(35.20f, () => world.Map.AddEffect(packetFlags: MapEffectEncoding.FromPacket(0x00200010U), index: (byte)0x16));
+        // Exchange the recorded north/south floor effects with their BB37 casts.
+        world.Events.Add(35.20f, () => world.Map.AddEffect(packetFlags: MapEffectEncoding.FromPacket(0x00200010U), index: (byte)0x18));
         // [35.20s] 257|800375D2|00200010|1B|||eae254037e80b74e
         world.Events.Add(35.20f, () => world.Map.AddEffect(packetFlags: MapEffectEncoding.FromPacket(0x00200010U), index: (byte)0x1B));
         // [37.61s] 33|800375D2|80000027|2B|02|1BDB|4001DE6B|81cbb1ea4bbb5da3
         world.Events.Add(37.61f, () => world.Map.DirectorUpdate(0x80000027U, 0x2BU, 0x2U, 0x1BDBU, directorTarget));
         // [39.70s] 257|800375D2|00200010|20|||e52c8be7d1995ac8
         world.Events.Add(39.70f, () => world.Map.AddEffect(packetFlags: MapEffectEncoding.FromPacket(0x00200010U), index: (byte)0x20));
-        // [43.35s] 257|800375D2|00200010|18|||da77070d76149fcc
-        world.Events.Add(43.35f, () => world.Map.AddEffect(packetFlags: MapEffectEncoding.FromPacket(0x00200010U), index: (byte)0x18));
+        world.Events.Add(43.35f, () => world.Map.AddEffect(packetFlags: MapEffectEncoding.FromPacket(0x00200010U), index: (byte)0x16));
         // [43.35s] 257|800375D2|00200010|15|||2785591de490e0dc
         world.Events.Add(43.35f, () => world.Map.AddEffect(packetFlags: MapEffectEncoding.FromPacket(0x00200010U), index: (byte)0x15));
         // [48.61s] 257|800375D2|00100008|21|||cea826c6d617f8e8
@@ -119,10 +119,16 @@ public sealed class UmadP5ForsakenNull : IScenario
 
     private void Run_ForsakenPuddles()
     {
-        world.Events.Add(13.28f, () => Puddles(new Vector3(0f, 0f, 13.5f), new Vector3(-13.5f, 0f, 13.5f), Vector3.Zero));
-        world.Events.Add(21.48f, () => Puddles(new Vector3(-7f, 0f, 6.75f), new Vector3(13.5f, 0f, 13.5f), new Vector3(13.5f, 0f, -13.5f)));
-        world.Events.Add(29.63f, () => Puddles(new Vector3(-6.75f, 0f, -6.75f), new Vector3(0f, 0f, -13.5f), new Vector3(-13.5f, 0f, -13.5f)));
-        world.Events.Add(37.78f, () => Puddles(new Vector3(7f, 0f, -6.75f), new Vector3(0f, 0f, 13.5f), new Vector3(13.5f, 0f, 0f)));
+        // Replay the planned BB38 bait, not the live player's position.
+        var previous = ForsakenWait;
+        foreach (var wave in Forsaken)
+        {
+            var bait = previous;
+            world.Events.Add(wave.PuddleAt, () => Puddles(Xz(bait), Xz(wave.Ground1), Xz(wave.Ground2)));
+            previous = wave.Stack;
+        }
+
+        static Vector3 Xz(Vector2 point) => new(point.X, 0f, point.Y);
     }
 
     private void Puddles(Vector3 forsaken, Vector3 ground1, Vector3 ground2)
@@ -134,22 +140,37 @@ public sealed class UmadP5ForsakenNull : IScenario
 
     private void Run_ForsakenBonds(bool withAi)
     {
-        var ai = withAi ? new AiManager(world) : null;
-        // Full P5's last Fell Forces hit resolves inside the lead-in, before this rally starts.
-        ai?.Move(ForsakenLead, static () => AiMove.All(ForsakenWait), arrivalTime: ForsakenWaitBy);
+        if (withAi)
+        {
+            var ai = new AiManager(world);
+            foreach (var move in ForsakenRoute)
+                ai.Move(move.At, () => AiMove.All(move.To), arrivalTime: move.By);
+        }
+
         foreach (var wave in Forsaken)
         {
             world.Events.Add(wave.MarkerAt, () => party.Player?.AttachLockonVfx(Constants.LockonId.X_A1));
             world.Events.Add(wave.BondsAt, () => kefka?.CastFromHelper(Constants.ActionId.ForsakenBonds, party.Player));
-
-            var depart = wave.MarkerAt;
-            if (wave.Via is { } via)
-            {
-                ai?.Move(depart, () => AiMove.All(via.Position), arrivalTime: via.At);
-                depart = via.At;
-            }
-            ai?.Move(depart, () => AiMove.All(wave.Stack), arrivalTime: wave.BondsAt - ForsakenStackLead);
         }
+    }
+
+    // The logged pull killed before this cast resolved. It wipes the raid, but no hit was recorded,
+    // so the cast plays out and the scenario completes without simulated damage.
+    private void Run_ForsakenNull()
+    {
+        world.Events.Add(ForsakenNullAt, () =>
+        {
+            if (kefka is not { } boss) return;
+            boss.Cast(Constants.ActionId.ForsakenNull);
+            // CastActionId clears on release; AnimationLock then covers the release animation.
+            WhenCastEnds(world.Events, ForsakenNullCast,
+                () => boss.IsAlive() && (boss.CastActionId == Constants.ActionId.ForsakenNull || boss.AnimationLock),
+                () =>
+                {
+                    boss.Despawn();
+                    world.CompleteScenario();
+                });
+        });
     }
 
     public static class Constants

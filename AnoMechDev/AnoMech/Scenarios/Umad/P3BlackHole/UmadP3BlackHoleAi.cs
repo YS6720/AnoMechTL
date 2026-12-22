@@ -82,7 +82,8 @@ public sealed partial class UmadP3BlackHoleAi(UmadP3BlackHoleAi.TetherOrder teth
         yanPullers = state.Roles.List;
         var yan = tetherOrder == TetherOrder.Yan;
         // YAN(211): MT tanks Exdeath and ST tanks Chaos; D>S>A and S>D>A keep MT on Chaos.
-        state.ChaosTank = yan ? PartyRole.OffTank : PartyRole.MainTank;
+        // A forced tank setting overrides either.
+        state.UseStratChaosTank(yan ? PartyRole.OffTank : PartyRole.MainTank);
         // 我方：opt-in 上游到點規劃（上游 AiManager 預設就是這套）。
         var ai = new AiManager(world, upstreamArrival: true);
         if (yan) ScheduleYanMarks(ai);
@@ -215,8 +216,8 @@ public sealed partial class UmadP3BlackHoleAi(UmadP3BlackHoleAi.TetherOrder teth
     {
         var coords = new Vector2?[8];
         for (var i = 2; i < 8; i++) coords[i] = Vector2.Zero;
-        coords[(int)state.ChaosTank] = new Vector2(6.0f, 0f);
-        coords[(int)state.ExdeathTank] = new Vector2(-3.8f, 0f);
+        coords[(int)state.ChaosTank] = new Vector2(8.5f, 0f);
+        coords[(int)state.ExdeathTank] = new Vector2(-6.3f, 0f);
         return AiMove.Create(coords).NaturalOrder();
     }
 

@@ -19,8 +19,8 @@ public static class UmadConstants
         public const uint GravenImage = 19505;
         public const uint GodKefka    = 19506;
         public const uint Chaos       = 19507;
-        public const uint ChaosP3     = 19508; // distinct row from Chaos 19507
-        public const uint Exdeath     = 19509; // cf. NeoExdeath 19510
+        public const uint ChaosP3     = EnemyFollow.ChaosP3; // distinct row from Chaos 19507
+        public const uint Exdeath     = EnemyFollow.Exdeath; // cf. NeoExdeath 19510
         public const uint NeoExdeath  = 19510;
         public const uint KefkaP5     = 19511; // P5 exaflares boss (Simulant spawns 19511 / name 7131)
         public const uint BlackHole   = 19512;

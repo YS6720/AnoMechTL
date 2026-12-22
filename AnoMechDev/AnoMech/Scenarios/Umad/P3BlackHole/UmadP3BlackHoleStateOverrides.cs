@@ -30,6 +30,40 @@ public static class ThunderIIIPlanning
     };
 }
 
+// 我方：兩坦各拉哪隻王，Black Hole 與 Limit Cut 共用。數值存進 Configuration.UmadP3TankAssignment，不可重編。
+public enum P3TankAssignment
+{
+    Auto = 0,       // 照所選攻略；沒選攻略＝錄影的 MT 卡奧斯
+    MtChaos = 1,
+    MtExdeath = 2,
+}
+
+public static class P3TankPlanning
+{
+    // 設定檔裡不認得的值當自動。
+    public static P3TankAssignment FromSaved(int value) =>
+        System.Enum.IsDefined((P3TankAssignment)value) ? (P3TankAssignment)value : P3TankAssignment.Auto;
+
+    public static PartyRole ChaosTank(P3TankAssignment assignment, PartyRole stratChaosTank) => assignment switch
+    {
+        P3TankAssignment.MtChaos   => PartyRole.MainTank,
+        P3TankAssignment.MtExdeath => PartyRole.OffTank,
+        _                          => stratChaosTank,
+    };
+
+    public static PartyRole OtherTank(PartyRole tank) =>
+        tank == PartyRole.MainTank ? PartyRole.OffTank : PartyRole.MainTank;
+
+    // 英雄狀態跟著王走：拉卡奧斯的坦克與 H1／D1／D2 是 Epic，拉艾克斯迪斯的坦克與 H2／D3／D4 是 Fated。
+    public static ushort HeroStatus(PartyRole role, PartyRole chaosTank)
+    {
+        var chaosSide = role.IsTank()
+            ? role == chaosTank
+            : role is PartyRole.RegenHealer or PartyRole.MeleeDpsA or PartyRole.MeleeDpsB;
+        return chaosSide ? UmadConstants.StatusId.EpicHero : UmadConstants.StatusId.FatedHero;
+    }
+}
+
 public sealed class UmadP3BlackHoleStateOverrides
 {
     // --- Fight-wide: one roll the whole sim shares -------------------------------------
@@ -45,6 +79,8 @@ public sealed class UmadP3BlackHoleStateOverrides
     public PartyRole? EdictTarget { get; set; }
     public bool SeatLinesInRoleOrder { get; set; }                    // false = roll; true = slot i holds PartyRole i, overriding the per-seat requests
 
+    // 我方：設定視窗每次讀取時由 Configuration 帶入（見 UmadP3TankSetting）。
+    public P3TankAssignment Tanks { get; set; } = P3TankAssignment.Auto;
     // Defaults: MT solo-tanks Set 1 behind an invuln, Set 2 is shared MT-first.
     public ThunderIIIAssignment ThunderSet1 { get; set; } = ThunderIIIAssignment.MtInvulnsBoth;
     public ThunderIIIAssignment ThunderSet2 { get; set; } = ThunderIIIAssignment.ShareMtFirst;

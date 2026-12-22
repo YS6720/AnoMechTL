@@ -70,11 +70,18 @@ public sealed class MapController : IDisposable
     }
 
     // Revert to the saved inn territory and restore position.
+    // 墜落收尾在國際服走 native 封包處理函式，丟例外時不得跳過恢復（P-125）；
+    // 恢復失敗由 ZoneSession 轉成 failed＋聊天提示，維持隔離到 /anomech leave 重試成功。
     public void Unload()
     {
-        SettleFall();
-        fallOrigin = null;
-        zone.Revert(false);
+        ZoneRestoration.RunUnload(
+            () =>
+            {
+                try { SettleFall(); }
+                finally { fallOrigin = null; }
+            },
+            () => zone.Revert(false),
+            ex => Core.CrashTrace.Log($"[墜落] 離場收尾失敗，照常回原地：{ex}"));
         IsInInstance = false;
         pendingColliderDrops.Clear();
         pendingSnapshot = null;

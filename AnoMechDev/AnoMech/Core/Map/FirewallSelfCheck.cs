@@ -4,7 +4,7 @@ using AnoMech.Compat.Server;
 
 namespace AnoMech.Core.Map;
 
-// 進入模擬區之前的 fail-closed 硬閘（AGENTS.md 紅線 1、BACKLOG B-001）。
+// 進入模擬區前確認封包防火牆生效，無法確認時禁止進入。
 //
 // 這是全專案唯一「靜默失效且後果不可逆」的地方。封包防火牆若沒真的生效，
 // client 會在假副本狀態下向伺服器回報「我在 territory XXX 且正在戰鬥」——

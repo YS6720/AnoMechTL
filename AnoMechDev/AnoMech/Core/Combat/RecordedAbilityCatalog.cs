@@ -537,6 +537,12 @@ public sealed class RecordedAbilityCatalog
 /// <summary>Pure validation shared by the runtime and its dependency-free tests.</summary>
 public static class RecordedAbilityEligibility
 {
+    internal static bool Executed(ushort before, ushort after, ushort? last, bool matchingRecastStarted)
+        => before == after ? matchingRecastStarted : after != last;
+
+    internal static bool CanHitEnemy(bool active, bool targetable, float distanceSquared, float reach)
+        => active && targetable && distanceSquared <= reach * reach;
+
     public static bool IsTargetAllowed(RecordedAbilityTargetKind kind,
         RecordedAbilityTargetCategory category, bool hasTarget, bool targetIsPlayer)
     {

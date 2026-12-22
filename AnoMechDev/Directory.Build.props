@@ -92,7 +92,7 @@
        DALAMUD_HOME 是官方保留且排在該覆寫之後的入口。 -->
   <PropertyGroup Condition="'$(DALAMUD_HOME)' == ''">
     <DALAMUD_HOME Condition="'$(AnoMechServer)' == 'TC'">$(APPDATA)\FFXIVSimpleLauncher\Dalamud\Injector</DALAMUD_HOME>
-    <DALAMUD_HOME Condition="'$(AnoMechServer)' == 'Global'">$(APPDATA)\XIVLauncher\addon\Hooks\dev</DALAMUD_HOME>
+    <DALAMUD_HOME Condition="'$(AnoMechServer)' == 'Global'">$(APPDATA)\xiv-launch-manager\dalamud\goatcorp\15.0.4.3</DALAMUD_HOME>
   </PropertyGroup>
 
   <PropertyGroup>

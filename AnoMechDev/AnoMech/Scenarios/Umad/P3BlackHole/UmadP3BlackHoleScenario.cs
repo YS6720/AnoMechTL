@@ -28,6 +28,7 @@ public sealed class UmadP3BlackHoleScenario : IScenario
     public void DrawSettings()
     {
         settingsWindow.Draw();
+        UmadP3TankSetting.Draw();
         settingsWindow.DrawThunderIIIPlan();
         settingsWindow.DrawYanMarkers();
     }
@@ -139,14 +140,8 @@ public sealed class UmadP3BlackHoleScenario : IScenario
             state.Roles.Get(7)?.AddStatus(StatusId.PrimordialCrust, 106);
             state.Roles.Get(7)?.AddStatus(StatusId.Accretion, 14.000f);
         });
-        party.Get(PartyRole.MainTank)?.AddStatus(StatusId.EpicHero);
-        party.Get(PartyRole.RegenHealer)?.AddStatus(StatusId.EpicHero);
-        party.Get(PartyRole.MeleeDpsA)?.AddStatus(StatusId.EpicHero);
-        party.Get(PartyRole.MeleeDpsB)?.AddStatus(StatusId.EpicHero);
-        party.Get(PartyRole.OffTank)?.AddStatus(StatusId.FatedHero);
-        party.Get(PartyRole.ShieldHealer)?.AddStatus(StatusId.FatedHero);
-        party.Get(PartyRole.PhysRangedDps)?.AddStatus(StatusId.FatedHero);
-        party.Get(PartyRole.CasterDps)?.AddStatus(StatusId.FatedHero);
+        foreach (var role in PerRole.All)
+            party.Get(role)?.AddStatus(P3TankPlanning.HeroStatus(role, state.ChaosTank));
     }
 
     private void Run_PlayerLockons()
@@ -158,12 +153,19 @@ public sealed class UmadP3BlackHoleScenario : IScenario
     public void OnActionResolved(ActionResolved resolved)
     {
         Towers.ResolveTower(world, resolved, ActionId.StompAMole, UmadActions.UnmitigatedImpact, minSoakers: 1);
-        QueueCleansesForSpentCrusts(resolved);
     }
+
+    // Retail casts the cleanse 1.55s after Nothingness spends a crust.
+    private const float CleanseDelayAfterSpentCrust = 1.55f;
 
     public void OnStatusLost(StatusLost lost)
     {
-        if (lost is not { StatusId: StatusId.PrimordialCrust, Reason: StatusLossReason.Expired }) return;
+        if (lost.StatusId != StatusId.PrimordialCrust) return;
+        // SimEvents dispatches after both beams. Both ActionResolved callbacks see the
+        // same final statuses, but only the beam that spent the crust removed it.
+        if (lost.Reason == StatusLossReason.Removed && lost.Holder.HasStatus(StatusId.MeanestExistence))
+            world.Events.Add(CleanseDelayAfterSpentCrust, () => PrimodialCrustsToResolve++);
+        if (lost.Reason != StatusLossReason.Expired) return;
         lost.Holder.RemoveStatus(StatusId.FirstInLine);
         lost.Holder.RemoveStatus(StatusId.SecondInLine);
         lost.Holder.RemoveStatus(StatusId.ThirdInLine);
@@ -529,21 +531,7 @@ public sealed class UmadP3BlackHoleScenario : IScenario
 
     private static Placement FacingCentre(Vector3 position) => new Placement(position, 0f).Face(Vector3.Zero);
 
-    // A crust this shot spends queues a cleanse for Tick, which retail casts this long after the
-    // shot. Whoever it left at Meanest Existence without a crust, and didn't kill, spent theirs.
-    private const float CleanseDelayAfterSpentCrust = 1.55f;
-
     private static void ShootNothingness(SimEnemy? hole, SimCharacter? target) => hole?.Cast(UmadActions.Nothingness, target);
-
-    private void QueueCleansesForSpentCrusts(ActionResolved resolved)
-    {
-        if (resolved.Action.ActionId != ActionId.Nothingness) return;
-        var spent = resolved.Hits.Count(h => h.HasStatus(StatusId.MeanestExistence)
-                                             && !h.HasStatus(StatusId.PrimordialCrust)
-                                             && !resolved.Killed.Contains(h));
-        if (spent > 0)
-            world.Events.Add(CleanseDelayAfterSpentCrust, () => PrimodialCrustsToResolve += spent);
-    }
 
     private void Run_Black_Hole_40004166()
     {

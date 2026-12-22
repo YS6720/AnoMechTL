@@ -35,6 +35,9 @@ public sealed class UmadP3LimitCutState
     public int BossSpot { get; }
     public PartyRole BaitRole { get; }
     public ThunderIIIAssignment ThunderPlan { get; }
+    // Who tanks which boss. The one strat here keeps the recording's MT on Chaos, so Auto does too.
+    public PartyRole ChaosTank { get; }
+    public PartyRole ExdeathTank => P3TankPlanning.OtherTank(ChaosTank);
 
     // Placement walks the spot index by this each clone; the charges walk it by the opposite.
     // Clockwise as seen on the map (S -> SW -> W -> NW -> N) is a decreasing heading.
@@ -72,6 +75,7 @@ public sealed class UmadP3LimitCutState
         BossSpot = overrides.BossSpot ?? rng.NextObj(1, 3, 5, 7);
         BaitRole = overrides.BaitRole ?? PartyRole.PhysRangedDps;
         ThunderPlan = overrides.ThunderPlan;
+        ChaosTank = P3TankPlanning.ChaosTank(overrides.Tanks, PartyRole.MainTank);
 
         Numbers = BuildNumbers(party.PlayerRole, overrides);
         Winds = BuildWinds(party.PlayerRole, overrides);

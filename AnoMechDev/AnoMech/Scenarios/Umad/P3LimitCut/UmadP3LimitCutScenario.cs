@@ -28,6 +28,7 @@ public sealed class UmadP3LimitCutScenario : IScenario
     public void DrawSettings()
     {
         settingsWindow.Draw();
+        UmadP3TankSetting.Draw();
         settingsWindow.DrawThunderIIIPlan();
     }
     public bool HasSettings => true;
@@ -82,13 +83,13 @@ public sealed class UmadP3LimitCutScenario : IScenario
 
         world.Events.Add(1.0f, () =>
         {
-            state.Objects.Chaos?.Follow(party.Get(PartyRole.MainTank));
-            state.Objects.Exdeath?.Follow(party.Get(PartyRole.OffTank));
+            state.Objects.Chaos?.Follow(party.Get(state.ChaosTank));
+            state.Objects.Exdeath?.Follow(party.Get(state.ExdeathTank));
         });
         foreach (var at in ChaosAutoAt)
-            world.Events.Add(at, () => state.Objects.Chaos?.Cast(UmadActions.ChaosAutoAttack, party.Get(PartyRole.MainTank)));
+            world.Events.Add(at, () => state.Objects.Chaos?.Cast(UmadActions.ChaosAutoAttack, party.Get(state.ChaosTank)));
         foreach (var at in ExdeathAutoAt)
-            world.Events.Add(at, () => state.Objects.Exdeath?.Cast(UmadActions.ExdeathAutoAttack, party.Get(PartyRole.OffTank)));
+            world.Events.Add(at, () => state.Objects.Exdeath?.Cast(UmadActions.ExdeathAutoAttack, party.Get(state.ExdeathTank)));
         // The real packet refreshes Kefka's trance aura in place; AddStatusParam adds a slot, so
         // drop the first or Kefka wears two auras at once.
         world.Events.Add(6.915f, () =>
@@ -111,7 +112,7 @@ public sealed class UmadP3LimitCutScenario : IScenario
             world.Events.Add(CloneAppearAt[k], () => CloneAppear(clone));
         }
         world.Events.Add(14.799f, ChaosLands);
-        world.Events.Add(17.56f, () => state.Objects.Exdeath?.Follow(party.Get(PartyRole.OffTank)));
+        world.Events.Add(17.56f, () => state.Objects.Exdeath?.Follow(party.Get(state.ExdeathTank)));
         world.Events.Add(NumbersAt, AttachNumbers);
         world.Events.Add(20.934f, () => windCrystal?.Despawn());
         world.Events.Add(21.379f, () =>
@@ -129,7 +130,7 @@ public sealed class UmadP3LimitCutScenario : IScenario
         world.Events.Add(33.49f, () => state.Objects.Exdeath?.Cast(ActionId.ThunderIII_Cast, animationLock: 3.1f));
         world.Events.Add(38.57f, ResolveThunder);
         world.Events.Add(41.60f, ResolveThunder);
-        world.Events.Add(42.10f, () => state.Objects.Exdeath?.Follow(party.Get(PartyRole.OffTank)));
+        world.Events.Add(42.10f, () => state.Objects.Exdeath?.Follow(party.Get(state.ExdeathTank)));
         world.Events.Add(43.30f, () =>
         {
             state.Objects.Chaos?.Follow();
@@ -143,8 +144,8 @@ public sealed class UmadP3LimitCutScenario : IScenario
         world.Events.Add(46.49f, ResolveDecisiveBattle);
         world.Events.Add(46.69f, () =>
         {
-            state.Objects.Chaos?.Follow(party.Get(PartyRole.MainTank));
-            state.Objects.Exdeath?.Follow(party.Get(PartyRole.OffTank));
+            state.Objects.Chaos?.Follow(party.Get(state.ChaosTank));
+            state.Objects.Exdeath?.Follow(party.Get(state.ExdeathTank));
         });
         world.Events.Add(50.581f, () => state.Objects.Kefka?.PlayActionTimeline(ActionTimelineId.WarpEnd));
         world.Events.Add(50.746f, () =>
@@ -263,8 +264,7 @@ public sealed class UmadP3LimitCutScenario : IScenario
         state.Objects.Exdeath?.AddStatus(StatusId.FatedVillain);
         foreach (var role in Enum.GetValues<PartyRole>())
             if (party.Get(role) is { } member && member.IsAlive())
-                member.AddStatus(role is PartyRole.MainTank or PartyRole.RegenHealer or PartyRole.MeleeDpsA or PartyRole.MeleeDpsB
-                    ? StatusId.EpicHero : StatusId.FatedHero);
+                member.AddStatus(P3TankPlanning.HeroStatus(role, state.ChaosTank));
     }
 
     private void StartUmbraSmash()
@@ -280,7 +280,7 @@ public sealed class UmadP3LimitCutScenario : IScenario
     {
         if (state.Objects.Chaos is not { } chaos) return;
         chaos.SetPosition(new Placement(umbraImpact, chaos.Rotation));
-        chaos.Follow(party.Get(PartyRole.MainTank));
+        chaos.Follow(party.Get(state.ChaosTank));
     }
 
     private void PlaceClone(int k)

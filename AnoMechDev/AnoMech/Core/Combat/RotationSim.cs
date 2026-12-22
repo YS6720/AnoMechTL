@@ -36,10 +36,6 @@ public sealed unsafe class RotationSim : IDisposable
     private readonly Hook<UseActionDelegate>? hook;
     private readonly EventScheduler localEvents = new();
     private readonly PracticeLimitBreakGauge limitBreakGauge = new();
-    private int diagLeft = 12;
-    // 同一技能、同一原因的被拒按鍵：第一次記一行，之後同一 key 每 5 秒最多一行並帶中間次數
-    // （2026-09-23 Owner）。按住或連按被拒的鍵以前每按一次就記，單場最多 2434 行、占 trace 近半。
-    private readonly RepeatedLogLimiter<(uint Action, uint Status)> rejectedPresses = new(5000);
     private long schedulerGeneration;
     private long lastUpdateMilliseconds;
     private long limitBreakProbeGeneration = -1;
@@ -107,6 +103,59 @@ public sealed unsafe class RotationSim : IDisposable
         }
     }
 
+    private ulong locationTarget;
+
+    internal void ObserveActionTarget(ulong id)
+    {
+        if (useActionDepth == 1 && (uint)id is not (0 or 0xE0000000))
+            locationTarget = id;
+    }
+
+    private bool PrepareHostile(Lumina.Excel.Sheets.Action action, ref ulong targetId)
+    {
+        var game = Plugin.GameInstance;
+        if (game.World.Party.Player is not { } caster || !caster.IsAlive()) return false;
+        var unspecified = (uint)targetId is 0 or 0xE0000000;
+        var candidate = unspecified
+            ? (Plugin.TargetManager.SoftTarget ?? Plugin.TargetManager.Target)?.GameObjectId ?? 0
+            : targetId;
+        var target = game.ResolveAbilityActor(candidate);
+        if (target is SimEnemy)
+        {
+            targetId = candidate;
+            return game.Abilities.TryResolveJobTarget(action, caster, ref target);
+        }
+        if (!unspecified && target == null) return false;
+        // Never choose an enemy here. Preserve the native request, including
+        // friendly targets, so UseAction applies the player's targeting options.
+        foreach (var child in game.World.Children)
+            if (child is SimEnemy { IsActive: true, Targetable: true }) return true;
+        return false;
+    }
+
+    private ulong ExecutedTarget(ActionManager* am, uint actionId, ulong requested)
+    {
+        var game = Plugin.GameInstance;
+        if (am->CastActionType == ActionType.Action && am->CastActionId == actionId &&
+            am->CastTimeTotal > 0 && game.ResolveAbilityActor((ulong)am->CastTargetId) is SimEnemy)
+            return (ulong)am->CastTargetId;
+        if (locationTarget != 0 && game.ResolveAbilityActor(locationTarget) is SimEnemy)
+            return locationTarget;
+        if (game.ResolveAbilityActor(requested) is SimEnemy) return requested;
+        return (Plugin.TargetManager.SoftTarget ?? Plugin.TargetManager.Target)?.GameObjectId ?? 0;
+    }
+
+    internal static byte Reject(uint action, ulong id, string reason)
+    {
+        var game = Plugin.GameInstance;
+        if (game?.World.Map.IsInInstance == true)
+        {
+            var actor = game.ResolveAbilityActor(id);
+            CrashTrace.Log($"[循環] reject={reason} a={action} target={id:X} actor={actor?.GetType().Name ?? "none"} targetable={actor is SimEnemy { Targetable: true }} t={game.Events.Time:F3} run={game.ScenarioDispatchGeneration}");
+        }
+        return 0;
+    }
+
     private byte Detour(ActionManager* am, ActionType actionType, uint actionId, ulong targetId,
                         uint extraParam, ActionManager.UseActionMode mode, uint comboRouteId, bool* outOpt)
     {
@@ -115,6 +164,7 @@ public sealed unsafe class RotationSim : IDisposable
         var generalTankLimitBreak = false;
         var generalSprint = false;
         var ordinary = false;
+        var hostileOnly = false;
         var adjustedAction = actionId;
         var manaCost = 0;
         var cooldownWasIdle = false;
@@ -183,14 +233,20 @@ public sealed unsafe class RotationSim : IDisposable
                 JobRules.Supports(classJob);
             if (ordinary)
             {
-                if (practice!.Paused || !LocalJobResources.OwnsPlayer || awaitingAction != null) return 0;
+                if (practice!.Paused) return Reject(actionId, targetId, "practice:paused");
+                if (!LocalJobResources.OwnsPlayer) return Reject(actionId, targetId, "practice:not-owner");
+                if (awaitingAction != null) return Reject(actionId, targetId, "practice:awaiting");
                 UpdateOrdinaryCast(am, Environment.TickCount64);
-                if (awaitingAction != null) return 0;
+                if (awaitingAction != null) return Reject(actionId, targetId, "practice:awaiting-cast");
                 LocalJobResources.Flush();
                 adjustedAction = am->GetAdjustedActionId(statusActionId);
                 var row = Plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>().GetRowOrDefault(adjustedAction);
                 if (row is not { } action || !JobRules.IsAvailableAction(action, classJob,
-                        (byte)Plugin.PlayerState.EffectiveLevel)) return 0;
+                        (byte)Plugin.PlayerState.EffectiveLevel)) return Reject(adjustedAction, targetId, "practice:unavailable");
+                hostileOnly = action.CanTargetHostile && !action.CanTargetSelf &&
+                    !action.CanTargetParty && !action.TargetArea;
+                if (hostileOnly && !PrepareHostile(action, ref targetId)) return Reject(adjustedAction, targetId, "practice:invalid-hostile-or-range");
+                locationTarget = 0;
                 // Only MP cost kinds use GetActionCost as mana; status/gauge costs do not.
                 manaCost = action.PrimaryCostType is 3 or 4 or 76
                     ? Math.Max(0, ActionManager.GetActionCost(ActionType.Action, adjustedAction, 0, 0, 0, 0)) : 0;
@@ -204,8 +260,7 @@ public sealed unsafe class RotationSim : IDisposable
         }
         catch (Exception ex)
         {
-            CrashTrace.Log($"[循環] UseAction 原函式失敗（拒絕本次）：{ex.Message}");
-            return 0;
+            return Reject(actionId, targetId, $"UseAction:{ex.Message}");
         }
         finally { useActionDepth--; }
         try
@@ -215,31 +270,22 @@ public sealed unsafe class RotationSim : IDisposable
             var inSim = game?.World.Map.IsInInstance == true;
             var canProcess = inSim && game != null && !game.Paused &&
                              game.HasActivePractice;
-            if (diagLeft > 0 && actionType == ActionType.Action)
-            {
-                diagLeft--;
-                CrashTrace.Log($"[循環] UseAction a={actionId} ret={ret} inSim={inSim}");
-            }
             var areaTargeted = outOpt != null && *outOpt;
-            // 客戶端拒絕的按鍵（ret=0）記下原因碼：GetActionStatus 回 LogMessage id
-            // （0＝可用；例如 572 量譜不足、1122 前置條件不符）。以前只記騎士幾個 id，
-            // 2026-09-16 武士的明鏡止水被拒時什麼都看不到。重複的由 rejectedPresses 合併。
             if (ret == 0 && actionType == ActionType.Action && inSim)
             {
                 var adjusted = am->GetAdjustedActionId(actionId);
-                var status = am->GetActionStatus(ActionType.Action, adjusted);
-                if (rejectedPresses.ShouldWrite((adjusted, status), Environment.TickCount64, out var repeats))
-                {
-                    var text = status == 0 ? "" : Plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.LogMessage>()?.GetRowOrDefault(status)?.Text.ExtractText() ?? "";
-                    CrashTrace.Log($"[循環] 按鍵被拒 a={actionId} adjusted={adjusted} status={status} {text}" +
-                        (repeats > 0 ? $"（上一筆後同原因再 {repeats} 次）" : ""));
-                }
+                var status = am->GetActionStatus(ActionType.Action, adjusted, targetId);
+                Reject(actionId, targetId, $"native:status={status} adjusted={adjusted} seq={sequenceBefore}->{am->LastUsedActionSequence}");
             }
             if (ret != 0 && canProcess && !areaTargeted && outermost &&
                 (actionType == ActionType.Action || generalTankLimitBreak || generalSprint))
+            {
+                if (hostileOnly)
+                    targetId = ExecutedTarget(am, adjustedAction, targetId);
                 OnActionUsed(am, ordinary ? adjustedAction : statusActionId,
                     statusActionId == 3 ? 0 : targetId,
                     sequenceBefore, manaCost, cooldownWasIdle);
+            }
             if (ordinary) LocalJobResources.Flush();
             if (generalTankLimitBreak)
                 CrashTrace.Log($"[LB] 原生施放 a={statusActionId} ret={ret} active={canProcess}");
@@ -300,15 +346,26 @@ public sealed unsafe class RotationSim : IDisposable
         ushort sequenceBefore, int manaCost, bool cooldownWasIdle, Vector3? location = null)
     {
         var sequence = am->LastUsedActionSequence;
+        var started = false;
+        if (sequence == sequenceBefore && cooldownWasIdle && gcdActions.Contains(actionId))
+        {
+            var recast = am->GetRecastGroupDetail(am->GetRecastGroup((int)ActionType.Action, actionId));
+            started = recast != null && recast->IsActive && recast->ActionId == actionId;
+        }
         // Native queue acceptance does not advance the execution sequence.
-        if (sequence == sequenceBefore || hasExecutionSequence && sequence == lastExecutionSequence) return;
+        if (!RecordedAbilityEligibility.Executed(sequenceBefore, sequence, hasExecutionSequence ? lastExecutionSequence : null, started))
+        {
+            Reject(actionId, targetId, $"execution:queued-or-duplicate seq={sequenceBefore}->{sequence}");
+            return;
+        }
         hasExecutionSequence = true;
         lastExecutionSequence = sequence;
         var game = Plugin.GameInstance;
-        if (game == null || !LocalJobResources.OwnsPlayer) return;
+        if (game == null || !LocalJobResources.OwnsPlayer) { Reject(actionId, targetId, "execution:not-owner"); return; }
         var hasTarget = (uint)targetId is not (0 or 0xE0000000);
         var target = hasTarget ? game.ResolveAbilityActor(targetId) : null;
-        if (hasTarget && target == null) return;
+        if (hasTarget && target == null) { Reject(actionId, targetId, "execution:target-gone"); return; }
+        CrashTrace.Log($"[循環] execute a={actionId} seq={sequenceBefore}->{sequence} recastEdge={started} target={targetId:X} targetable={target is SimEnemy { Targetable: true }} t={game.Events.Time:F3}");
         LocalJobResources.AcceptPressStatuses();
         var cast = am->CastActionType == ActionType.Action && am->CastActionId == actionId &&
             am->CastTimeTotal > 0f;
@@ -335,13 +392,13 @@ public sealed unsafe class RotationSim : IDisposable
     {
         if (castingAction is not { } action) return;
         if (!IsCurrent(action) || action.CancelSerial != cancelSerial)
-        { castingAction = null; return; }
+        { castingAction = null; Reject(action.ActionId, action.TargetId, "cast:stale-or-cancelled"); return; }
         var elapsed = (now - action.StartedAt) / 1000f;
         var nativeCasting = am->CastActionType == ActionType.Action && am->CastActionId == action.ActionId &&
             am->CastTimeTotal > 0f && am->CastTimeElapsed < am->CastTimeTotal;
         // A disappeared cast before its deadline is cancellation, not completion.
         if (!nativeCasting && elapsed + 0.02f < action.CastSeconds)
-        { castingAction = null; LocalJobResources.Flush(); return; }
+        { castingAction = null; Reject(action.ActionId, action.TargetId, "cast:interrupted"); LocalJobResources.Flush(); return; }
         if (nativeCasting || elapsed < action.CastSeconds) return;
         castingAction = null;
         SubmitCompleted(action);
@@ -349,7 +406,8 @@ public sealed unsafe class RotationSim : IDisposable
 
     private void SubmitCompleted(in PendingAction action)
     {
-        if (!IsCurrent(action) || Plugin.GameInstance.Paused) return;
+        if (!IsCurrent(action) || Plugin.GameInstance.Paused)
+        { Reject(action.ActionId, action.TargetId, "submit:stale-or-paused"); return; }
         awaitingAction = action;
         if (!Plugin.GameInstance.SubmitAbility(action.ActionId, action.ClassJob, action.Level,
                 action.TargetId, action.RequestId, action.Location))
@@ -360,7 +418,9 @@ public sealed unsafe class RotationSim : IDisposable
     {
         if (awaitingAction is not { } action || action.RequestId != requestId) return;
         awaitingAction = null;
-        if (!IsCurrent(action)) return;
+        if (!IsCurrent(action)) { Reject(action.ActionId, action.TargetId, "ack:stale"); return; }
+        if (!accepted) Reject(action.ActionId, action.TargetId, "ack:denied");
+        else CrashTrace.Log($"[循環] accepted a={action.ActionId} seq={action.Sequence} combo={comboOk} target={action.TargetId:X}");
         if (accepted)
         {
             var comboAction = Machinist.ComboActionId(action.ActionId);
@@ -599,7 +659,6 @@ public sealed unsafe class RotationSim : IDisposable
                 else
                 {
                     if (amx != null) RestoreRecasts(amx);
-                    FlushRejectedPresses();
                 }
                 wasInSim = inSim;
             }
@@ -656,11 +715,6 @@ public sealed unsafe class RotationSim : IDisposable
         }
         catch { /* 每幀路徑，靜默防護 */ }
     }
-    private void FlushRejectedPresses()
-    {
-        foreach (var ((action, status), repeats) in rejectedPresses.Drain())
-            CrashTrace.Log($"[循環] 按鍵被拒 adjusted={action} status={status}：上一筆後同原因再 {repeats} 次（未逐筆記）");
-    }
     private void ResetLocalState()
     {
         shadowCombo = 0;
@@ -671,7 +725,6 @@ public sealed unsafe class RotationSim : IDisposable
     public void Dispose()
     {
         Plugin.Framework.Update -= ReassertCombo;
-        FlushRejectedPresses();
         castingAction = awaitingAction = null;
         LocalJobResources.End();
         if (ReferenceEquals(Instance, this)) Instance = null;

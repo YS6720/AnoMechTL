@@ -257,6 +257,8 @@ internal class Movement(SimCharacter parent)
             var rot = finalRotation ?? (faceTravel && distSq > 1e-6f ? MathF.Atan2(dx, dz) : parent.Rotation);
             parent.SetPosition(new Placement(new Vector3(dest2.X, dest.Y, dest2.Y), rot));
             finalRotation = null;
+            if (parent is SimEnemy && followTarget is ISimPartyMember)
+                followCooldown = FollowArrivalCooldown;
             Stop();
         }
         else
@@ -305,8 +307,13 @@ internal class Movement(SimCharacter parent)
             return;
         }
 
-        var stopDist = parent.HitboxRadius + followTarget.HitboxRadius;
-        if (parent.Placement().DistanceSq(followTarget) <= stopDist * stopDist)
+        var target = followTarget.Position;
+        var from = new Vector2(parent.Position.X, parent.Position.Z);
+        var goal = new Vector2(target.X, target.Z);
+        var enemy = followTarget is ISimPartyMember ? parent as SimEnemy : null;
+        var stopDist = enemy == null ? parent.HitboxRadius + followTarget.HitboxRadius
+            : EnemyFollow.Range(enemy.BNpcBaseId, enemy.HitboxRadius, followTarget.HitboxRadius);
+        if (Vector2.DistanceSquared(from, goal) <= stopDist * stopDist)
         {
             // Start the cooldown only on the frame we actually arrive (were moving).
             if (IsMoving) followCooldown = FollowArrivalCooldown;
@@ -315,7 +322,12 @@ internal class Movement(SimCharacter parent)
         }
         else
         {
-            InternalMoveTo(followTarget.Position, speed, preserveTracking: true);
+            if (enemy != null)
+            {
+                var edge = EnemyFollow.Destination(from, goal, stopDist);
+                target = new Vector3(edge.X, target.Y, edge.Y);
+            }
+            InternalMoveTo(target, speed, preserveTracking: true);
         }
     }
 
